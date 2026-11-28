@@ -1,0 +1,128 @@
+class_name BootGraphics
+extends Node2D
+## Original vector artwork. All coordinates use the game's 720 × 1280 design space.
+var game: Node
+var clock := 0.0
+var town := false
+const INK := Color('#101f28')
+const TEAL := Color('#18363b')
+const LIME := Color('#c6e65b')
+const ORANGE := Color('#f19a48')
+const YARD := preload("res://assets/fallback/loading-yard.svg")
+const WALKER := preload("res://assets/fallback/walker.png")
+const BRUTE := preload("res://assets/fallback/brute.png")
+const BootArt := preload("res://boot_art.gd")
+const MapArt := preload("res://map_art.gd")
+
+func _process(delta: float) -> void:
+	clock += delta
+	queue_redraw()
+
+func _draw() -> void:
+	if town:
+		MapArt.draw_map(self,4,clock)
+		_hero(game.player_pos,game.move_input)
+		return
+	var index: int = game.map_index if is_instance_valid(game) else 0
+	if index == 0:
+		_arena()
+	else:
+		MapArt.draw_map(self,index,clock)
+	if not is_instance_valid(game):
+		_hero(Vector2(360, 680), Vector2.ZERO)
+		return
+	var entities: Array = []
+	for z in game.zombies:
+		entities.append({"p": z.get("pos", Vector2.ZERO), "z": z})
+	entities.append({"p": game.player_pos, "hero": true})
+	entities.sort_custom(func(a, b): return a.p.y < b.p.y)
+	for e in entities:
+		if e.get("hero", false):
+			_hero(e.p, game.move_input)
+		else:
+			_zombie(e.p, e.z)
+	for b in game.boots:
+		BootArt.draw_flight(self,b,clock)
+	for effect in game.effects:
+		BootArt.draw_fx(self,effect,clock)
+
+func _poly(points: Array, color: Color) -> void:
+	draw_colored_polygon(PackedVector2Array(points), color)
+
+func _arena() -> void:
+	draw_texture(YARD, Vector2.ZERO)
+	for p in [Vector2(38,183),Vector2(682,183),Vector2(38,1101),Vector2(682,1101)]:
+		var strength := 0.18 + 0.08 * sin(clock * 4.1 + p.x)
+		draw_circle(p,23,Color(1.0,0.52,0.25,strength*0.35))
+		draw_circle(p,12,Color(1.0,0.52,0.25,strength))
+		draw_circle(p,4,Color("#ffc577"))
+
+func _hero(p: Vector2, _velocity: Vector2) -> void:
+	var bob := sin(clock * 12) * 3.2 * minf(_velocity.length(), 1.0)
+	draw_set_transform(p)
+	_ellipse(Vector2(0,12),Vector2(29,13),Color(0,0,0,0.28))
+	# Massive work boots, cuffed denim, padded orange jacket.
+	draw_style_box(_box(INK,8),Rect2(-23,1+bob,19,26))
+	draw_style_box(_box(INK,8),Rect2(4,1-bob,19,26))
+	draw_rect(Rect2(-20,6+bob,13,17),Color('#bc7841'))
+	draw_rect(Rect2(7,6-bob,13,17),Color('#bc7841'))
+	draw_line(Vector2(-20,24+bob),Vector2(-5,24+bob),Color('#e6b96e'),3)
+	draw_line(Vector2(5,24-bob),Vector2(21,24-bob),Color('#e6b96e'),3)
+	draw_style_box(_box(INK,13),Rect2(-30,-38+bob,60,52))
+	draw_style_box(_box(ORANGE,10),Rect2(-25,-34+bob,50,41))
+	draw_rect(Rect2(-7,-30+bob,14,39),Color('#cf6d36'))
+	draw_line(Vector2(0,-28+bob),Vector2(0,5+bob),Color('#ffe3a0'),2)
+	var left_hand := Vector2(-30,-9+bob)
+	var right_hand := Vector2(30,-9+bob)
+	if is_instance_valid(game) and not town and float(game.hero_throw_timer) > 0.0:
+		var progress := clampf(float(game.hero_throw_timer) / 0.23,0.0,1.0)
+		var direction := Vector2.from_angle(float(game.hero_throw_angle))
+		var arc := sin(progress * PI) * 26.0
+		if direction.x < -0.12:
+			left_hand += direction * arc
+		else:
+			right_hand += direction * arc
+		draw_line(Vector2(-20,-17),left_hand,INK,14,true)
+		draw_line(Vector2(20,-17),right_hand,INK,14,true)
+		draw_line(Vector2(-20,-17),left_hand,ORANGE,9,true)
+		draw_line(Vector2(20,-17),right_hand,ORANGE,9,true)
+	for hand in [left_hand,right_hand]:
+		draw_circle(hand,11,INK)
+		draw_circle(hand + Vector2(0,-1),8,Color('#d3a073'))
+	draw_circle(Vector2(0,-43+bob),22,INK)
+	draw_circle(Vector2(0,-43+bob),18,Color('#e6b488'))
+	_poly([Vector2(-16,-41+bob),Vector2(-10,-23+bob),Vector2(10,-23+bob),Vector2(17,-41+bob),Vector2(9,-35+bob),Vector2(-9,-35+bob)],Color('#644634'))
+	draw_rect(Rect2(-16,-58+bob,32,10),Color('#344d50'))
+	draw_arc(Vector2(0,-51+bob),18,PI,TAU,16,Color('#415d5c'),9)
+	draw_line(Vector2(-10,-43+bob),Vector2(-4,-43+bob),INK,3)
+	draw_line(Vector2(4,-43+bob),Vector2(10,-43+bob),INK,3)
+	draw_set_transform(Vector2.ZERO)
+
+func _zombie(p: Vector2, z: Dictionary) -> void:
+	var heavy := str(z.get("kind", "")) == "brute"
+	var zoom := 1.25 if heavy else 1.0
+	var wobble := sin(clock * 8.5 + float(z.get("id", 0))) * 0.10
+	draw_set_transform(p, wobble, Vector2.ONE * zoom)
+	_ellipse(Vector2(0,15),Vector2(25,11),Color(0.0,0.0,0.0,0.40))
+	var tex := BRUTE if heavy else WALKER
+	var height := 92.0
+	var width := tex.get_width() * height / tex.get_height()
+	draw_texture_rect(tex,Rect2(-width * 0.5,-76 + absf(wobble) * 22.0,width,height),false,Color("#ffa77f") if float(z.get("hit_flash",0)) > 0 or float(z.get("burn",0.0)) > 0 else Color.WHITE)
+	draw_set_transform(Vector2.ZERO)
+	var hp := float(z.get("hp",1))
+	var max_hp := float(z.get("max_hp",hp))
+	if hp < max_hp and max_hp > 0:
+		draw_rect(Rect2(p.x-20,p.y-91*zoom,40,6),INK)
+		draw_rect(Rect2(p.x-19,p.y-91*zoom+1,38*hp/max_hp,4),ORANGE if heavy else LIME)
+
+func _ellipse(center: Vector2, radius: Vector2, color: Color) -> void:
+	var points := PackedVector2Array()
+	for i in range(32):
+		points.append(center + Vector2(cos(i*TAU/32)*radius.x,sin(i*TAU/32)*radius.y))
+	draw_colored_polygon(points,color)
+
+func _box(color: Color, radius: int) -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color = color
+	style.set_corner_radius_all(radius)
+	return style

@@ -1,0 +1,17 @@
+# Godot cache and exported builds
+.godot/
+build/
+*.apk
+*.aab
+*.idsig
+*.log
+
+# Local signing and credentials
+export_credentials.cfg
+*.keystore
+*.jks
+*.pem
+*.p12
+*.pfx
+.env
+.env.*

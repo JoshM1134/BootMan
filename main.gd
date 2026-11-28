@@ -1,0 +1,511 @@
+extends Node2D
+
+const INK := Color("10282b")
+const PAPER := Color("eaf3cc")
+const LIME := Color("c9ef59")
+const ORANGE := Color("ff9850")
+var game: Node2D
+var art: Node2D
+var controls_art: Node2D
+var ui: Control
+var overlay: Control
+var hud: Label
+var health: ProgressBar
+var pause_button: Button
+var mode := "menu"
+var best_wave := 0
+var lifetime_kills := 0
+var credited_kills := 0
+var pointer := -1
+var stick_origin := Vector2(125, 1150)
+var stick_tip := Vector2(125, 1150)
+var stick_move := Vector2.ZERO
+var mouse_drag := false
+var last_state: Dictionary = {}
+const Rules = preload("res://gameplay.gd")
+const BootArt = preload("res://boot_art.gd")
+const TOWN_START := Vector2(360,760)
+const TOWN_SHOP := Vector2(186,445)
+const TOWN_GATE := Vector2(530,445)
+const TOWN_REST := Vector2(360,866)
+const INTERACTION_RADIUS := 115.0
+var map_info: Label
+var hud_back: Panel
+var health_text: Label
+var town_button: Button
+var town_target := ""
+var pause_return := "playing"
+var health_low := false
+var last_combat_pos := Vector2(360,640)
+const SHOP_SPRUCE := Color("112a2b")
+const SHOP_CREAM := Color("f3e9c9")
+const SHOP_ORANGE := Color("ff884d")
+const SHOP_MINT := Color("8cb6a5")
+const SHOP_IDS := ["damage", "rate", "speed"]
+const SHOP_NAMES := {"damage": "IMPACT TRAINING", "rate": "QUICK LACES", "speed": "TRACK SOLES"}
+const SHOP_EFFECTS := {"damage": "Harder hits", "rate": "Faster throws", "speed": "Faster movement"}
+var shop_choices: Dictionary = {}
+var shop_wallet: Label
+var shop_note: Label
+var shop_next: Button
+var shop_tier: Button
+var shop_boot_icon: TextureRect
+
+func _ready() -> void:
+	game = preload("res://gameplay.gd").new()
+	add_child(game)
+	art = preload("res://graphics.gd").new()
+	art.game = game
+	add_child(art)
+	controls_art = Node2D.new()
+	add_child(controls_art)
+	controls_art.draw.connect(_draw_stick)
+	var layer := CanvasLayer.new()
+	add_child(layer)
+	ui = Control.new()
+	ui.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	ui.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.add_child(ui)
+	hud_back = Panel.new()
+	hud_back.position = Vector2(17,11)
+	hud_back.size = Vector2(685,126)
+	hud_back.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var shade := _box(Color(0.04,0.10,0.11,0.92),12)
+	shade.border_color = Color("39534d")
+	hud_back.add_theme_stylebox_override("panel",shade)
+	ui.add_child(hud_back)
+	hud = _label(ui, "", Vector2(30, 20), Vector2(540, 35), 25, PAPER)
+	map_info = _label(ui, "", Vector2(30, 57), Vector2(540, 30), 19, SHOP_MINT)
+	health = ProgressBar.new()
+	health.position = Vector2(30, 100)
+	health.size = Vector2(530, 27)
+	health.show_percentage = false
+	health.add_theme_stylebox_override("background", _box(INK, 7))
+	health.add_theme_stylebox_override("fill", _box(LIME, 7))
+	health.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ui.add_child(health)
+	health_text = _label(ui, "", Vector2(30, 100), Vector2(530, 27), 17, Color.WHITE)
+	health_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	health_text.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	health_text.add_theme_color_override("font_outline_color", Color("10282b"))
+	health_text.add_theme_constant_override("outline_size", 5)
+	town_button = _button(ui, "", Vector2(217, 1148), Vector2(462, 78), _town_interact, SHOP_ORANGE)
+	town_button.hide()
+	pause_button = _button(ui, "Ⅱ", Vector2(595, 28), Vector2(90, 80), _pause, LIME)
+	overlay = Control.new()
+	overlay.size = Vector2(720,1280)
+	ui.add_child(overlay)
+	game.state_changed.connect(_state)
+	game.wave_cleared.connect(_wave_finished)
+	game.run_ended.connect(_game_over)
+	_load_progress()
+	_menu()
+
+func _box(color: Color, radius: int = 18) -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color = color
+	style.corner_radius_top_left = radius
+	style.corner_radius_top_right = radius
+	style.corner_radius_bottom_left = radius
+	style.corner_radius_bottom_right = radius
+	style.border_color = Color("385452")
+	style.set_border_width_all(2)
+	return style
+
+func _label(parent: Node, text: String, pos: Vector2, dimensions: Vector2, font_size: int, color: Color = PAPER) -> Label:
+	var label := Label.new()
+	label.text = text
+	label.position = pos
+	label.size = dimensions
+	label.add_theme_font_size_override("font_size", font_size)
+	label.add_theme_color_override("font_color", color)
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(label)
+	return label
+
+func _button(parent: Node, text: String, pos: Vector2, dimensions: Vector2, action: Callable, color: Color = LIME) -> Button:
+	var button := Button.new()
+	button.text = text
+	button.position = pos
+	button.size = dimensions
+	button.add_theme_font_size_override("font_size", 26)
+	button.add_theme_color_override("font_color", INK)
+	button.add_theme_color_override("font_hover_color", INK)
+	button.add_theme_color_override("font_pressed_color", INK)
+	button.add_theme_stylebox_override("normal", _box(color))
+	button.add_theme_stylebox_override("hover", _box(color.lightened(0.12)))
+	button.add_theme_stylebox_override("pressed", _box(color.darkened(0.15)))
+	button.pressed.connect(action)
+	parent.add_child(button)
+	return button
+
+func _clear_overlay() -> void:
+	for child in overlay.get_children():
+		overlay.remove_child(child)
+		child.queue_free()
+	overlay.visible = false
+	pointer = -1
+	mouse_drag = false
+	stick_move = Vector2.ZERO
+	game.set_move(Vector2.ZERO)
+	controls_art.queue_redraw()
+
+func _card(title: String, subtitle: String) -> void:
+	_clear_overlay()
+	overlay.visible = true
+	var dim := ColorRect.new()
+	dim.color = Color(0.025, 0.07, 0.08, 0.9)
+	dim.size = Vector2(720,1280)
+	overlay.add_child(dim)
+	var card := Panel.new()
+	card.position = Vector2(38, 225)
+	card.size = Vector2(644, 830)
+	card.add_theme_stylebox_override("panel", _box(INK, 28))
+	overlay.add_child(card)
+	_label(overlay, "BOOT MAN  /  SURVIVE THE SHUFFLE", Vector2(67,255), Vector2(590,40), 19, LIME)
+	_label(overlay, title, Vector2(65,320), Vector2(590,110), 38 if title.length() > 15 else 50, PAPER)
+	var sub := _label(overlay, subtitle, Vector2(67,435), Vector2(580,110), 24)
+	sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	pause_button.visible = false
+
+func _menu() -> void:
+	if mode != "menu":
+		_commit_progress()
+	game.pause_run(true)
+	mode = "menu"
+	_clear_overlay()
+	overlay.visible = true
+	pause_button.visible = false
+	_set_hud_visible(false)
+	town_button.hide()
+	var cover = preload("res://title_menu.gd").new()
+	cover.best = best_wave
+	cover.kos = lifetime_kills
+	cover.start.connect(_start)
+	cover.help.connect(_help)
+	overlay.add_child(cover)
+
+func _help() -> void:
+	_card("SOLE SURVIVOR", "Drag in the lower half of the screen to move.\nOn desktop, use WASD or arrow keys.")
+	var info := _label(overlay, "1  Boots fire at the nearest zombie automatically.\n\n2  Keep moving. Don't let the horde surround you.\n\n3  Get upgrades in town. Let your health recover, then use the gate.", Vector2(67,565), Vector2(580,280), 26)
+	info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_button(overlay, "GOT IT", Vector2(67,915), Vector2(586,85), _menu)
+
+func _set_hud_visible(value: bool) -> void:
+	for panel in [hud_back, hud, map_info, health, health_text]:
+		panel.visible = value
+
+func _start() -> void:
+	credited_kills = 0
+	last_combat_pos = Rules.ARENA.get_center()
+	game.start_run(true)
+	_enter_town(true)
+
+func _wave_finished() -> void:
+	last_combat_pos = game.player_pos
+	_commit_progress()
+	_enter_town(true)
+
+func _enter_town(from_entry: bool = false) -> void:
+	_clear_overlay()
+	mode = "town"
+	if from_entry:
+		game.player_pos = TOWN_START
+	_set_hud_visible(true)
+	pause_button.visible = true
+	_tick_town_target()
+	_state(game.get_state())
+
+func _town_interact() -> void:
+	if mode != "town":
+		return
+	_tick_town_target()
+	match town_target:
+		"shop":
+			_shop()
+		"gate":
+			_depart_town()
+
+func _tick_town_target() -> void:
+	town_target = ""
+	if mode != "town":
+		town_button.hide()
+		return
+	if game.player_pos.distance_to(TOWN_SHOP) <= INTERACTION_RADIUS:
+		town_target = "shop"
+		town_button.text = "OPEN BOOT SHOP"
+	elif game.player_pos.distance_to(TOWN_GATE) <= INTERACTION_RADIUS:
+		town_target = "gate"
+		town_button.text = "START WAVE %02d  →" % (int(game.wave) + 1)
+	var should_show := town_target != ""
+	if town_button.visible != should_show:
+		town_button.visible = should_show
+		controls_art.queue_redraw()
+
+func _depart_town() -> void:
+	if mode != "town":
+		return
+	game.player_pos = last_combat_pos
+	if not game.choose_upgrade("continue"):
+		return
+	town_button.hide()
+	_clear_overlay()
+	mode = "playing"
+	pause_button.visible = true
+	_state(game.get_state())
+
+func _state(data: Dictionary) -> void:
+	last_state = data
+	var town := mode == "town" or mode == "shop" or (mode == "paused" and pause_return == "town")
+	art.town = town
+	hud.text = "DEPOT TOWN   •   $%d" % data.get("coins",0) if town else "WAVE %02d   •   %d KOs   •   $%d" % [data.get("wave",1),data.get("kills",0),data.get("coins",0)]
+	map_info.text = "%s   /   %s" % ["SAFE ZONE" if town else data.get("map_name", ""),data.get("boot_name", "")]
+	health.max_value = data.get("max_hp",100)
+	health.value = data.get("hp",100)
+	var lower := health.value < 34
+	if lower != health_low:
+		health_low = lower
+		health.add_theme_stylebox_override("fill", _box(Color("ed683f") if lower else LIME, 7))
+	var recovering: bool = health.value < health.max_value and health.value > 0.0 and (town or float(data.get("regen_wait", 0.0)) <= 0)
+	health_text.text = "%d / %d HP%s" % [floori(health.value), int(health.max_value), "   + RECOVERING" if recovering else ""]
+
+func _pause() -> void:
+	if mode not in ["playing", "town"]:
+		return
+	pause_return = mode
+	mode = "paused"
+	town_button.hide()
+	game.pause_run(true)
+	_card("TAKE A BREATHER", "Your boots are safe. The zombies can wait.")
+	_button(overlay,"BACK TO BOOTING",Vector2(67,650),Vector2(586,95),_resume,ORANGE)
+	_button(overlay,"END RUN / MENU",Vector2(67,775),Vector2(586,80),_menu)
+
+func _resume() -> void:
+	_clear_overlay()
+	mode = pause_return
+	pause_button.visible = true
+	game.pause_run(false)
+	_tick_town_target()
+
+func _shop() -> void:
+	mode = "shop"
+	town_button.hide()
+	_commit_progress()
+	var data: Dictionary = game.get_state()
+	_clear_overlay()
+	overlay.visible = true
+	pause_button.visible = false
+	var dim := ColorRect.new()
+	dim.color = Color(0.025, 0.06, 0.065, 0.88)
+	dim.size = Vector2(720, 1280)
+	overlay.add_child(dim)
+	var card := Panel.new()
+	card.position = Vector2(38, 172)
+	card.size = Vector2(644, 935)
+	var ticket := _box(SHOP_SPRUCE, 8)
+	ticket.border_color = SHOP_MINT
+	ticket.shadow_color = Color(0, 0, 0, 0.5)
+	ticket.shadow_size = 12
+	card.add_theme_stylebox_override("panel", ticket)
+	overlay.add_child(card)
+	_shop_rule(Vector2(40, 172), 640, 8, SHOP_ORANGE)
+	_label(overlay, "DEAD LETTER DEPOT  /  SUPPLY COUNTER", Vector2(67, 201), Vector2(590, 40), 20, SHOP_MINT)
+	_label(overlay, "THE BOOT SHOP", Vector2(65, 242), Vector2(590, 105), 54, SHOP_CREAM)
+	_shop_rule(Vector2(67, 341), 586, 2, SHOP_MINT.darkened(0.48))
+	var sub := _label(overlay, "REARM  /  BUY MULTIPLE UPGRADES PER VISIT", Vector2(67, 353), Vector2(586, 38), 19, SHOP_MINT)
+	sub.clip_text = true
+	shop_wallet = _label(overlay, "", Vector2(67, 394), Vector2(580, 50), 30, SHOP_ORANGE)
+	shop_tier = _button(overlay, "", Vector2(67, 460), Vector2(586, 106), _upgrade.bind("boot"), SHOP_ORANGE)
+	shop_tier.add_theme_font_size_override("font_size", 23)
+	shop_tier.add_theme_color_override("font_disabled_color", Color("afc3bc"))
+	_shop_button_style(shop_tier, SHOP_ORANGE)
+	shop_boot_icon = TextureRect.new()
+	shop_boot_icon.position = Vector2(77,469)
+	shop_boot_icon.size = Vector2(101,84)
+	shop_boot_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	shop_boot_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	shop_boot_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	overlay.add_child(shop_boot_icon)
+	shop_tier.add_theme_constant_override("outline_size", 0)
+	shop_tier.add_theme_stylebox_override("normal", _shop_tier_box(SHOP_ORANGE))
+	shop_tier.add_theme_stylebox_override("hover", _shop_tier_box(SHOP_ORANGE.lightened(0.12)))
+	shop_tier.add_theme_stylebox_override("pressed", _shop_tier_box(SHOP_ORANGE.darkened(0.15)))
+	shop_tier.add_theme_stylebox_override("disabled", _shop_tier_box(Color("1c3533")))
+	shop_choices.clear()
+	for i in range(SHOP_IDS.size()):
+		var id: String = SHOP_IDS[i]
+		var button := _button(overlay, "", Vector2(67, 583 + i * 87), Vector2(586, 80), _upgrade.bind(id), SHOP_CREAM)
+		button.add_theme_font_size_override("font_size", 23)
+		button.add_theme_color_override("font_disabled_color", Color("afc3bc"))
+		_shop_button_style(button, SHOP_CREAM)
+		shop_choices[id] = button
+	shop_note = _label(overlay, "", Vector2(67, 858), Vector2(580, 42), 21, SHOP_MINT)
+	shop_next = _button(overlay, "BACK TO TOWN", Vector2(67, 939), Vector2(586, 82), _close_shop, SHOP_CREAM)
+	_shop_button_style(shop_next, SHOP_CREAM)
+	_refresh_shop(data)
+
+func _shop_rule(pos: Vector2, width: float, height: float, color: Color) -> void:
+	var rule := ColorRect.new()
+	rule.position = pos
+	rule.size = Vector2(width, height)
+	rule.color = color
+	rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	overlay.add_child(rule)
+
+func _shop_button_style(button: Button, color: Color) -> void:
+	var states := {"normal": color, "hover": color.lightened(0.15), "pressed": color.darkened(0.12), "disabled": Color("1c3533")}
+	for name in states:
+		var style := _box(states[name], 7)
+		style.border_color = SHOP_MINT.darkened(0.35)
+		button.add_theme_stylebox_override(name, style)
+
+func _shop_tier_box(color: Color) -> StyleBoxFlat:
+	var style := _box(color,7)
+	style.border_color = SHOP_MINT.darkened(0.35)
+	style.content_margin_left = 115
+	style.content_margin_right = 12
+	return style
+
+func _refresh_shop(data: Dictionary, purchase: String = "") -> void:
+	var wallet: int = data.get("coins", 0)
+	var levels: Dictionary = data.get("upgrades", {})
+	var prices: Dictionary = data.get("upgrade_cost", {})
+	var caps: Dictionary = data.get("upgrade_max", {})
+	var tier: int = data.get("boot_tier", 0)
+	var next_tier := mini(tier + 1, Rules.TIER_NAMES.size() - 1)
+	var boot_cost: int = data.get("next_boot_cost", 0)
+	shop_boot_icon.texture = BootArt.ICONS[next_tier]
+	shop_tier.text = "%s%s\n%s" % [Rules.TIER_NAMES[next_tier], "   /   BUY  $%d" % boot_cost if boot_cost > 0 else "   /   FULLY UPGRADED", Rules.TIER_EFFECT[next_tier]]
+	shop_tier.disabled = boot_cost <= 0 or wallet < boot_cost
+	var can_buy := not shop_tier.disabled
+	shop_wallet.text = "$%d   /   %s EQUIPPED" % [wallet, Rules.TIER_NAMES[tier]]
+	for id in SHOP_IDS:
+		var button: Button = shop_choices[id]
+		var level: int = levels.get(id, 0)
+		var price: int = prices.get(id, 8)
+		var capped: bool = caps.has(id) and level >= int(caps[id])
+		button.text = "%s  ·  %s\nLV %d   /   %s" % [SHOP_NAMES[id], SHOP_EFFECTS[id], level, "MAX LEVEL" if capped else "BUY  $%d" % price]
+		button.disabled = capped or wallet < price
+		can_buy = can_buy or not button.disabled
+	if purchase == "boot":
+		shop_note.text = "%s equipped." % Rules.TIER_NAMES[tier]
+	elif purchase != "":
+		shop_note.text = "%s upgraded%s" % [SHOP_NAMES[purchase], "." if can_buy else ". Save the rest for later."]
+	elif can_buy:
+		shop_note.text = "Unspent cash carries over."
+	else:
+		shop_note.text = "Save up for the next shop."
+
+func _close_shop() -> void:
+	shop_choices.clear()
+	_enter_town()
+
+func _upgrade(id: String) -> void:
+	if mode != "shop" or not game.choose_upgrade(id):
+		return
+	_refresh_shop(game.get_state(), id)
+
+func _game_over() -> void:
+	mode = "over"
+	_commit_progress()
+	var data: Dictionary = game.get_state()
+	_card("OUT OF SOLE", "You reached wave %d and booted %d zombies.\nEvery great boot gets back up." % [data.get("wave",1),data.get("kills",0)])
+	_label(overlay,"PERSONAL BEST  •  WAVE %d" % best_wave,Vector2(67,575),Vector2(585,60),28,LIME)
+	_button(overlay,"ONE MORE RUN",Vector2(67,690),Vector2(586,90),_start,ORANGE)
+	_button(overlay,"MAIN MENU",Vector2(67,805),Vector2(586,80),_menu)
+
+func _commit_progress() -> void:
+	var data: Dictionary = game.get_state()
+	best_wave = maxi(best_wave,int(data.get("wave",0)))
+	var kills := int(data.get("kills",0))
+	lifetime_kills += maxi(0,kills-credited_kills)
+	credited_kills = kills
+	var file := ConfigFile.new()
+	file.set_value("progress","best_wave",best_wave)
+	file.set_value("progress","lifetime_kills",lifetime_kills)
+	file.save("user://progress.cfg")
+
+func _load_progress() -> void:
+	var file := ConfigFile.new()
+	if file.load("user://progress.cfg") == OK:
+		best_wave = int(file.get_value("progress","best_wave",0))
+		lifetime_kills = int(file.get_value("progress","lifetime_kills",0))
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and mode in ["playing","town"] and is_instance_valid(game):
+		_pause()
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
+		if mode in ["playing", "town"]:
+			_pause()
+		elif mode == "paused":
+			_resume()
+		elif mode == "shop":
+			_close_shop()
+
+func _input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo:
+		if event.keycode == KEY_ESCAPE:
+			if mode in ["playing","town"]: _pause()
+			elif mode == "paused": _resume()
+			elif mode == "shop": _close_shop()
+		elif event.keycode == KEY_E and mode == "town":
+			_town_interact()
+	if mode not in ["playing","town"]:
+		return
+	if event is InputEventScreenTouch:
+		if event.pressed and pointer == -1 and event.position.y > 650:
+			pointer = event.index
+			stick_origin = event.position
+			stick_tip = stick_origin
+		elif not event.pressed and event.index == pointer:
+			pointer = -1
+			stick_move = Vector2.ZERO
+	if event is InputEventScreenDrag and event.index == pointer:
+		_set_stick(event.position)
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		if event.pressed and event.position.y > 650:
+			mouse_drag = true
+			stick_origin = event.position
+			stick_tip = stick_origin
+		elif not event.pressed:
+			mouse_drag = false
+			stick_move = Vector2.ZERO
+	if event is InputEventMouseMotion and mouse_drag:
+		_set_stick(event.position)
+
+func _set_stick(pos: Vector2) -> void:
+	var delta := (pos-stick_origin).limit_length(75)
+	stick_tip = stick_origin+delta
+	stick_move = delta/75.0
+
+func _process(delta: float) -> void:
+	if mode == "shop":
+		game.recover_in_town(delta)
+		var data: Dictionary = game.get_state()
+		_state(data)
+		return
+	if mode not in ["playing","town"]:
+		return
+	var movement := Vector2(float(Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT))-float(Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_LEFT)),float(Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_DOWN))-float(Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP)))
+	var input_vector := stick_move if pointer != -1 or mouse_drag else movement.normalized()
+	game.set_move(input_vector)
+	if mode == "town":
+		game.player_pos += input_vector * (285.0 + int(game.upgrades.speed) * 14.0) * minf(delta, 0.05)
+		game.player_pos = game.player_pos.clamp(Vector2(40,418), Vector2(680,1110))
+		game.recover_in_town(delta * (1.6 if game.player_pos.distance_to(TOWN_REST) <= 89.0 else 1.0))
+		_tick_town_target()
+		_state(game.get_state())
+	controls_art.queue_redraw()
+
+func _draw_stick() -> void:
+	if mode in ["playing","town"]:
+		var origin := stick_origin if pointer != -1 or mouse_drag else Vector2(125,1150)
+		var tip := stick_tip if pointer != -1 or mouse_drag else origin
+		controls_art.draw_circle(origin,75,Color(0.8,0.94,0.35,0.1))
+		controls_art.draw_arc(origin,75,0,TAU,48,Color(0.8,0.94,0.35,0.4),3,true)
+		controls_art.draw_circle(tip,28,Color(0.8,0.94,0.35,0.5))
+		if not town_button.visible:
+			var help_text := "DRAG TO MOVE · AUTO THROW"
+			if mode == "town":
+				help_text = "REST AREA · FASTER HEALING" if game.player_pos.distance_to(TOWN_REST) <= 89.0 else "MOVE TO SHOP OR WAVE GATE"
+			controls_art.draw_string(ThemeDB.fallback_font,Vector2(235,1160),help_text,HORIZONTAL_ALIGNMENT_LEFT,-1,20,Color("8ba5a1"))
