@@ -1,6 +1,6 @@
 # Boot Man
 
-An original Android-first, offline wave-survival game built with Godot 4.6.3. This repository contains the 2D v0.4 playtest source.
+An original Android-first, offline wave-survival game built with Godot 4.6.3. This repository contains the 2D v0.5 playtest source.
 Throw boots at zombies, collect KO coins, and buy better footwear between waves.
 
 ## Play from source
@@ -20,9 +20,14 @@ On Linux with `godot` on PATH, run `./run-linux.sh`.
 - Pause button / Escape pauses. Losing app focus pauses automatically.
 - Best wave and lifetime KOs save locally. Boot upgrades reset per run.
 
+## Tower Defense
+Walk down and left in Depot Town to the **Tower Defense** garage and use the action button (E on desktop). Pick Depot Junkyard or Back Forty. Tap a marked pad, spend scrap on a Boot Launcher, Fire Barrel, or Spark Coil, then send the next wave. Tap an existing tower to see its range and upgrade it up to level three. Towers can be built or upgraded in the middle of a wave.
+
+Protect the square-body Chevy for ten waves. Scrap is earned by stopping zombies and clearing waves. Tower Defense uses your selected survival difficulty, but keeps its scrap and truck health separate. Going back to town ends the current defense run without changing your survival upgrades or wallet.
+
 ## Android build status
 The project is configured for portrait touchscreen Android, using Godot's Compatibility renderer.
-The v0.4 debug APK uses package `ca.assethub.bootman` and version code 4. Use the same local debug signer as v0.1 to update it in place and retain local progress. The debug APK is for playtesting, not a store release.
+The v0.5 debug APK uses package `ca.assethub.bootman` and version code 5. Use the same local debug signer as v0.1 to update it in place and retain local progress. The debug APK is for playtesting, not a store release.
 
 To export with Godot 4.6.3:
 1. Use the official matching 4.6.3 export templates and configure the Android and Java SDKs in Editor Settings → Export → Android.
@@ -36,6 +41,8 @@ godot --headless --path . --script res://tests/gameplay_test.gd
 godot --headless --path . --script res://tests/ui_test.gd
 godot --headless --path . --script res://tests/tiers_test.gd
 godot --headless --path . --script res://tests/v04_test.gd
+godot --headless --path . --script res://tests/td_rules_test.gd
+godot --headless --path . --script res://tests/td_test.gd
 ```
 In a restricted container, point XDG_DATA_HOME/XDG_CACHE_HOME/XDG_CONFIG_HOME at writable directories before running.
 

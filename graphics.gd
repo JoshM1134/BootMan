@@ -23,6 +23,7 @@ const SHIELD_BOOTS := [
 ]
 const SHIELD_COLORS := [Color("#c7ec9c"), Color("#8edbff"), Color("#f9d374")]
 const BootArt := preload("res://boot_art.gd")
+const TD_GARAGE := preload("res://assets/td/garage.svg")
 const MapArt := preload("res://map_art.gd")
 
 func _process(delta: float) -> void:
@@ -32,6 +33,12 @@ func _process(delta: float) -> void:
 func _draw() -> void:
 	if town:
 		MapArt.draw_map(self,4,clock)
+		var garage := Vector2(146,1000)
+		draw_circle(garage, 69, Color(1.0,0.53,0.24,0.12), true, -1.0, true)
+		draw_arc(garage, 68, 0, TAU, 48, Color("#efae64"), 2, true)
+		draw_texture_rect(TD_GARAGE, Rect2(garage - Vector2(74,92), Vector2(148,115)),false)
+		draw_style_box(_box(INK,7), Rect2(garage + Vector2(-96,36), Vector2(192,29)))
+		draw_string(ThemeDB.fallback_font, garage + Vector2(-90,57), "TOWER DEFENSE", HORIZONTAL_ALIGNMENT_CENTER, 180, 17, Color("#ffe2a2"))
 		_hero(game.player_pos,game.move_input)
 		_shield(game.player_pos)
 		return

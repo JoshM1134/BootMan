@@ -9,3 +9,6 @@ Palette: midnight ink #101f28, abandoned-court teal #28454a, acid lime #c6e65b, 
 The original SVG runner, tank, and spitter have different silhouettes and animated
 movement in game. The three orbiting boot designs grow from a work boot into an
 armored boot and a glowing aegis. The shield ring shows the remaining hits visually.
+
+## Tower Defense
+Original Astra-authored SVGs in `assets/td/`: two yard backgrounds, pickup, garage, menu badge, three towers and three attack effects. The game animates the moving enemies and effects and draws the routes, build pads and ranges from the simulation.

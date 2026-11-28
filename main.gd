@@ -30,6 +30,8 @@ const TOWN_START := Vector2(360,760)
 const TOWN_SHOP := Vector2(186,445)
 const TOWN_GATE := Vector2(530,445)
 const TOWN_REST := Vector2(360,866)
+const TOWN_DEFENSE := Vector2(146,1000)
+var defense: Control
 const INTERACTION_RADIUS := 115.0
 var map_info: Label
 var hud_back: Panel
@@ -234,6 +236,8 @@ func _town_interact() -> void:
 			_shop()
 		"gate":
 			_depart_town()
+		"defense":
+			_enter_defense()
 
 func _tick_town_target() -> void:
 	town_target = ""
@@ -246,10 +250,36 @@ func _tick_town_target() -> void:
 	elif game.player_pos.distance_to(TOWN_GATE) <= INTERACTION_RADIUS:
 		town_target = "gate"
 		town_button.text = "START WAVE %02d  →" % (int(game.wave) + 1)
+	elif game.player_pos.distance_to(TOWN_DEFENSE) <= INTERACTION_RADIUS:
+		town_target = "defense"
+		town_button.text = "TOWER DEFENSE  →"
 	var should_show := town_target != ""
 	if town_button.visible != should_show:
 		town_button.visible = should_show
 		controls_art.queue_redraw()
+
+func _enter_defense() -> void:
+	if mode != "town":
+		return
+	mode = "defense"
+	_clear_overlay()
+	pause_button.hide()
+	town_button.hide()
+	_set_hud_visible(false)
+	art.hide()
+	defense = preload("res://td_screen.gd").new()
+	defense.difficulty = game.difficulty
+	defense.exit_requested.connect(_return_from_defense)
+	ui.add_child(defense)
+
+func _return_from_defense() -> void:
+	if not is_instance_valid(defense):
+		return
+	defense.hide()
+	defense.queue_free()
+	defense = null
+	art.show()
+	_enter_town()
 
 func _depart_town() -> void:
 	if mode != "town":
@@ -468,6 +498,12 @@ func _load_progress() -> void:
 			mode_bests = saved
 
 func _notification(what: int) -> void:
+	if mode == "defense" and is_instance_valid(defense):
+		if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+			defense.pause_if_playing()
+		elif what == NOTIFICATION_WM_GO_BACK_REQUEST:
+			defense.go_back()
+		return
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and mode in ["playing","town"] and is_instance_valid(game):
 		_pause()
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
@@ -481,7 +517,8 @@ func _notification(what: int) -> void:
 func _input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.keycode == KEY_ESCAPE:
-			if mode in ["playing","town"]: _pause()
+			if mode == "defense" and is_instance_valid(defense): defense.go_back()
+			elif mode in ["playing","town"]: _pause()
 			elif mode == "paused": _resume()
 			elif mode == "shop": _close_shop()
 		elif event.keycode == KEY_E and mode == "town":
