@@ -28,7 +28,7 @@ func test() -> void:
 	scene._update_launcher_button()
 	assert(scene.launcher_button.visible and not scene.launcher_button.disabled)
 	scene.launcher_button.pressed.emit()
-	assert(game.launchers == [false,true,false] and game.coins == 6 and not scene.launcher_button.visible)
+	assert(game.launchers == [false,true,false] and game.coins == 6 and scene.launcher_button.text.contains("UPGRADE"))
 	assert(not game.build_launcher())
 	game.player_pos = Vector2(70,480)
 	game.coins = 40

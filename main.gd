@@ -14,6 +14,8 @@ var health: ProgressBar
 var pause_button: Button
 var chevy_button: Button
 var launcher_button: Button
+var launcher_workshop: Control
+var workshop_pad := -1
 var mode := "menu"
 var best_wave := 0
 var selected_difficulty := 1
@@ -120,7 +122,7 @@ func _ready() -> void:
 	chevy_button.add_theme_stylebox_override("disabled",_box(Color("#523724"),14))
 	chevy_button.add_theme_color_override("font_disabled_color",PAPER)
 	chevy_button.hide()
-	launcher_button = _button(ui,"BUILD BOOT LAUNCHER",Vector2(220,1188),Vector2(188,73),_build_survival_launcher,LIME)
+	launcher_button = _button(ui,"BUILD BOOT LAUNCHER",Vector2(220,1188),Vector2(188,73),_launcher_action,LIME)
 	launcher_button.add_theme_font_size_override("font_size",17)
 	launcher_button.hide()
 	overlay = Control.new()
@@ -331,9 +333,57 @@ func _build_survival_launcher() -> void:
 		game.build_launcher()
 		_update_launcher_button()
 
+func _launcher_action() -> void:
+	if mode != "playing" or game.chevy_seconds > 0.0:
+		return
+	var pad: int = game.nearby_launcher_pad(true)
+	if pad < 0:
+		_build_survival_launcher()
+		return
+	workshop_pad = pad
+	mode = "launcher_shop"
+	game.pause_run(true)
+	_clear_overlay()
+	overlay.show()
+	pause_button.hide()
+	launcher_workshop = preload("res://launcher_workshop.gd").new()
+	launcher_workshop.purchase_requested.connect(_purchase_launcher_upgrade)
+	launcher_workshop.closed.connect(_close_launcher_workshop)
+	overlay.add_child(launcher_workshop)
+	_refresh_launcher_workshop()
+
+func _refresh_launcher_workshop() -> void:
+	if mode == "launcher_shop" and is_instance_valid(launcher_workshop):
+		launcher_workshop.display(workshop_pad,game.launcher_levels[workshop_pad],game.coins)
+
+func _purchase_launcher_upgrade() -> void:
+	if mode != "launcher_shop":
+		return
+	if game.upgrade_launcher(workshop_pad):
+		_refresh_launcher_workshop()
+
+func _close_launcher_workshop() -> void:
+	if mode != "launcher_shop":
+		return
+	_clear_overlay()
+	workshop_pad = -1
+	launcher_workshop = null
+	mode = "playing"
+	pause_button.show()
+	game.pause_run(false)
+
 func _update_launcher_button() -> void:
 	var actionable := mode == "playing" and bool(game.running) and not bool(game.paused) and not bool(game.awaiting_upgrade) and float(game.chevy_seconds) <= 0.0
-	launcher_button.visible = actionable and game.nearby_launcher_pad() >= 0
+	if not actionable:
+		launcher_button.hide()
+		return
+	var pad: int = game.nearby_launcher_pad(true)
+	if pad >= 0:
+		launcher_button.show()
+		launcher_button.disabled = false
+		launcher_button.text = "LAUNCHER LV %d\nUPGRADE" % int(game.launcher_levels[pad])
+		return
+	launcher_button.visible = game.nearby_launcher_pad() >= 0
 	var enough := int(game.coins) >= Rules.LAUNCHER_COST
 	launcher_button.disabled = not enough
 	launcher_button.text = "BOOT LAUNCHER\nBUILD $%d" % Rules.LAUNCHER_COST if enough else "BOOT LAUNCHER\nNEED $%d MORE" % (Rules.LAUNCHER_COST-int(game.coins))
@@ -601,6 +651,8 @@ func _notification(what: int) -> void:
 			_resume()
 		elif mode == "shop":
 			_close_shop()
+		elif mode == "launcher_shop":
+			_close_launcher_workshop()
 
 func _input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
@@ -609,11 +661,12 @@ func _input(event: InputEvent) -> void:
 			elif mode in ["playing","town"]: _pause()
 			elif mode == "paused": _resume()
 			elif mode == "shop": _close_shop()
+			elif mode == "launcher_shop": _close_launcher_workshop()
 		elif event.keycode == KEY_E:
 			if mode == "town":
 				_town_interact()
 			elif mode == "playing":
-				_build_survival_launcher()
+				_launcher_action()
 		elif event.keycode == KEY_C and mode == "playing":
 			_activate_chevy()
 	if mode not in ["playing","town"]:

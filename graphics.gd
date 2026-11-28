@@ -125,7 +125,10 @@ func _field_defenses() -> void:
 		draw_arc(pos,30,0,TAU,32,accent,3,true)
 		if built:
 			var turret_offset := sin(clock*15)*3.0 if float(game.launcher_reload[pad]) > FarmRules.LAUNCHER_RELOAD-0.13 else 0.0
-			draw_texture_rect(FIELD_LAUNCHER,Rect2(pos+Vector2(-35,-36+turret_offset),Vector2(70,70)),false)
+			var lvl := int(game.launcher_levels[pad])
+			draw_texture_rect(FIELD_LAUNCHER,Rect2(pos+Vector2(-35,-36+turret_offset),Vector2(70,70)),false,Color("#ffe3a2") if lvl >= 3 else Color.WHITE)
+			for pip in range(lvl):
+				draw_circle(pos+Vector2(11*(pip-(lvl-1)*0.5),39),3.5,Color("#ffe0a1"),true,-1,true)
 		else:
 			draw_line(pos-Vector2(10,0),pos+Vector2(10,0),accent,4,true)
 			draw_line(pos-Vector2(0,10),pos+Vector2(0,10),accent,4,true)

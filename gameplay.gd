@@ -26,6 +26,11 @@ const LAUNCHER_REACH := 59.0
 const LAUNCHER_COST := 14
 const LAUNCHER_RANGE := 340.0
 const LAUNCHER_RELOAD := 1.45
+const LAUNCHER_LEVELS := [
+	{"damage":37,"reload":LAUNCHER_RELOAD,"range":LAUNCHER_RANGE,"pierce":0,"price":LAUNCHER_COST},
+	{"damage":54,"reload":1.10,"range":390.0,"pierce":0,"price":22},
+	{"damage":73,"reload":0.86,"range":430.0,"pierce":1,"price":38},
+]
 const CHEVY_COST := 22
 const CHEVY_DURATION := 10.0
 const CHEVY_SPEED := 535.0
@@ -63,6 +68,7 @@ var boots: Array[Dictionary] = []
 var effects: Array[Dictionary] = []
 var fence_health: Array[float] = [FENCE_HP,FENCE_HP,FENCE_HP]
 var launchers: Array[bool] = [false,false,false]
+var launcher_levels: Array[int] = [0,0,0]
 var launcher_reload: Array[float] = [0.0,0.0,0.0]
 var chevy_ready := false
 var chevy_seconds := 0.0
@@ -113,6 +119,7 @@ func start_run(wait_in_town: bool = false, setting: int = 1) -> void:
 	effects.clear()
 	fence_health = [FENCE_HP,FENCE_HP,FENCE_HP]
 	launchers = [false,false,false]
+	launcher_levels = [0,0,0]
 	launcher_reload = [0.0,0.0,0.0]
 	chevy_ready = false
 	chevy_seconds = 0.0
@@ -158,7 +165,7 @@ func get_state() -> Dictionary:
 		"house_hp": house_hp, "house_max_hp": house_max_hp,
 		"coins": coins, "upgrades": upgrades.duplicate(), "running": running,
 		"chevy_ready": chevy_ready, "chevy_cost": CHEVY_COST, "chevy_seconds": chevy_seconds,
-		"fence_health": fence_health.duplicate(), "launchers": launchers.duplicate(),
+		"fence_health": fence_health.duplicate(), "launchers": launchers.duplicate(), "launcher_levels": launcher_levels.duplicate(),
 		"paused": paused, "awaiting_upgrade": awaiting_upgrade,
 		"difficulty": difficulty, "difficulty_name": DIFFICULTIES[difficulty],
 		"shield_level": shield_level, "shield_left": shield_left, "shield_max": SHIELD_COUNTS[shield_level],
@@ -209,12 +216,12 @@ func choose_upgrade(id: String) -> bool:
 	state_changed.emit(get_state())
 	return true
 
-func nearby_launcher_pad() -> int:
+func nearby_launcher_pad(built: bool = false) -> int:
 	var closest := LAUNCHER_REACH*LAUNCHER_REACH
 	var best := -1
 	for index in range(LAUNCHER_PADS.size()):
 		var distance := player_pos.distance_squared_to(LAUNCHER_PADS[index])
-		if not launchers[index] and distance <= closest:
+		if launchers[index] == built and distance <= closest:
 			best = index
 			closest = distance
 	return best
@@ -227,6 +234,26 @@ func build_launcher() -> bool:
 		return false
 	coins -= LAUNCHER_COST
 	launchers[pad] = true
+	launcher_levels[pad] = 1
+	launcher_reload[pad] = 0.0
+	_add_effect("launcher_built",LAUNCHER_PADS[pad],0,0.48)
+	state_changed.emit(get_state())
+	return true
+
+func upgrade_launcher(pad: int) -> bool:
+	# Our workshop pauses combat while the player configures the equipped launcher.
+	if not running or not paused or awaiting_upgrade or chevy_seconds > 0.0 or pad < 0 or pad >= launcher_levels.size():
+		return false
+	if nearby_launcher_pad(true) != pad:
+		return false
+	var level := launcher_levels[pad]
+	if level < 1 or level >= LAUNCHER_LEVELS.size():
+		return false
+	var cost := int(LAUNCHER_LEVELS[level].price)
+	if coins < cost:
+		return false
+	coins -= cost
+	launcher_levels[pad] += 1
 	launcher_reload[pad] = 0.0
 	_add_effect("launcher_built",LAUNCHER_PADS[pad],0,0.48)
 	state_changed.emit(get_state())
@@ -240,8 +267,10 @@ func _fire_launchers(dt: float) -> void:
 		if launcher_reload[pad] > 0.0:
 			continue
 		var pos: Vector2 = LAUNCHER_PADS[pad]
+		var spec: Dictionary = LAUNCHER_LEVELS[clampi(launcher_levels[pad]-1,0,LAUNCHER_LEVELS.size()-1)]
 		var target := {}
-		var best := LAUNCHER_RANGE*LAUNCHER_RANGE
+		var distance_limit := float(spec.range)
+		var best := distance_limit*distance_limit
 		for zombie in zombies:
 			var distance := pos.distance_squared_to(zombie.pos)
 			if float(zombie.hp) > 0.0 and distance < best:
@@ -252,9 +281,9 @@ func _fire_launchers(dt: float) -> void:
 		var heading: Vector2 = (Vector2(target.pos)-pos).normalized()
 		if heading == Vector2.ZERO:
 			heading = Vector2.UP
-		boots.append({"pos":pos+heading*23,"vel":heading*660.0,"damage":37.0,"tier":0,"radius":14.0,"rotation":heading.angle(),"life":0.9,"pierce":0,"hit_ids":[]})
+		boots.append({"pos":pos+heading*23,"vel":heading*660.0,"damage":float(spec.damage),"tier":0,"radius":14.0,"rotation":heading.angle(),"life":1.05,"pierce":int(spec.pierce),"hit_ids":[]})
 		_add_effect("throw",pos,0,0.25,pos+heading*23)
-		launcher_reload[pad] = LAUNCHER_RELOAD
+		launcher_reload[pad] = float(spec.reload)
 
 func _held_by_fence(zombie: Dictionary, current: Vector2, upcoming: Vector2, dt: float) -> bool:
 	if current.y > FENCE_HOLD_Y+0.5 or upcoming.y < FENCE_HOLD_Y:

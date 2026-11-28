@@ -43,7 +43,7 @@ func test() -> void:
 	assert(main.launcher_button.visible and main.chevy_button.visible)
 	await snap("fence-ready")
 	click(main.launcher_button.position+main.launcher_button.size/2.0)
-	assert(game.launchers[1] and game.coins == 44 and not main.launcher_button.visible)
+	assert(game.launchers[1] and game.coins == 44 and main.launcher_button.text.contains("UPGRADE"))
 	for i in range(5):
 		game._process(0.05)
 	await snap("fence-built")
