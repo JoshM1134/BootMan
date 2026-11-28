@@ -4,3 +4,8 @@ Original vector artwork authored for Boot Man, with no third-party sprites or fo
 Palette: midnight ink #101f28, abandoned-court teal #28454a, acid lime #c6e65b, workwear orange #f19a48. Character silhouettes use dark outlines, articulated boots and limbs, ground shadows, bobbing movement, and readable faces. Zombies wear blue-purple torn workwear; brute variants are larger. The environment is a weathered paved graveyard court with hand-drawn cracks, weeds, gravestones and caution strips.
 
 `graphics.gd` draws at 720 × 1280 and consumes gameplay entity positions. `assets/icon.svg` is the original launcher icon. All graphics scale without bitmap artifacts. The scene requires no downloads, rendering packages, or image dependencies.
+
+## v0.4 enemies and shields
+The original SVG runner, tank, and spitter have different silhouettes and animated
+movement in game. The three orbiting boot designs grow from a work boot into an
+armored boot and a glowing aegis. The shield ring shows the remaining hits visually.

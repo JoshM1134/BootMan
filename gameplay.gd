@@ -16,6 +16,29 @@ const BURN_DURATION := 1.45
 const REGEN_DELAY := 3.6
 const REGEN_RATE := 4.5
 const TOWN_REGEN_RATE := 14.0
+const DIFFICULTIES := ["EASY", "MEDIUM", "HARD", "INSANE"]
+# Columns: enemy health, speed, damage, wave size, spawn interval.
+const DIFFICULTY_STATS := [
+	[0.78, 0.86, 0.68, 0.80, 1.22],
+	[1.0, 1.0, 1.0, 1.0, 1.0],
+	[1.22, 1.14, 1.23, 1.24, 0.86],
+	[1.50, 1.28, 1.55, 1.48, 0.72],
+]
+const SHIELD_NAMES := ["NO SHIELD", "BOOT GUARD", "IRON RING", "SOLE AEGIS"]
+const SHIELD_COUNTS := [0, 3, 4, 8]
+const SHIELD_COSTS := [0, 12, 32, 70]
+const ZOMBIE_KINDS := {
+	"walker": [1.0, 1.0, 20.0, 10.0, 2],
+	"brute": [2.2, 0.65, 29.0, 18.0, 4],
+	"runner": [0.64, 1.74, 16.0, 9.0, 3],
+	"tank": [3.5, 0.54, 34.0, 26.0, 7],
+	"spitter": [0.97, 0.83, 21.0, 12.0, 5],
+}
+var difficulty := 1
+var shield_level := 0
+var shield_left := 0
+var spit: Array[Dictionary] = []
+var shield_flash := 0.0
 var player_pos := Vector2(360, 640)
 var zombies: Array[Dictionary] = []
 var boots: Array[Dictionary] = []
@@ -47,7 +70,14 @@ var _rng := RandomNumberGenerator.new()
 func _ready() -> void:
 	_rng.randomize()
 
-func start_run(wait_in_town: bool = false) -> void:
+func start_run(wait_in_town: bool = false, setting: int = 1) -> void:
+	difficulty = clampi(setting, 0, DIFFICULTIES.size() - 1)
+	shield_level = 0
+	shield_left = 0
+	shield_flash = 0.0
+	spit.clear()
+	_next_id = 0
+	_notify_timer = 0.0
 	player_pos = Vector2(360, 640)
 	zombies.clear()
 	boots.clear()
@@ -89,6 +119,8 @@ func get_state() -> Dictionary:
 	return {"hp": hp, "max_hp": max_hp, "wave": wave, "kills": kills,
 		"coins": coins, "upgrades": upgrades.duplicate(), "running": running,
 		"paused": paused, "awaiting_upgrade": awaiting_upgrade,
+		"difficulty": difficulty, "difficulty_name": DIFFICULTIES[difficulty],
+		"shield_level": shield_level, "shield_left": shield_left, "shield_max": SHIELD_COUNTS[shield_level],
 		"boot_tier": boot_tier, "map_index": map_index, "map_name": MAP_NAMES[map_index],
 		"regen_wait": regen_wait, "boot_name": TIER_NAMES[boot_tier], "next_boot_cost": TIER_COST[boot_tier + 1] if boot_tier < TIER_NAMES.size() - 1 else 0,
 		"wave_remaining": wave_remaining + zombies.size(),
@@ -100,6 +132,14 @@ func choose_upgrade(id: String) -> bool:
 		return false
 	if id == "continue":
 		_next_wave()
+		return true
+	if id == "shield":
+		if shield_level >= SHIELD_COUNTS.size() - 1 or coins < SHIELD_COSTS[shield_level + 1]:
+			return false
+		coins -= SHIELD_COSTS[shield_level + 1]
+		shield_level += 1
+		shield_left = SHIELD_COUNTS[shield_level]
+		state_changed.emit(get_state())
 		return true
 	if id == "boot":
 		if boot_tier >= TIER_NAMES.size() - 1:
@@ -128,7 +168,10 @@ func _next_wave() -> void:
 		player_pos = ARENA.get_center()
 	map_index = next_map
 	awaiting_upgrade = false
-	wave_remaining = 6 + wave * 3
+	wave_remaining = maxi(1, roundi((6 + wave * 3) * float(DIFFICULTY_STATS[difficulty][3])))
+	shield_left = SHIELD_COUNTS[shield_level]
+	shield_flash = 0.0
+	spit.clear()
 	_spawn_timer = 0.4
 	_throw_timer = 0.0
 	boots.clear()
@@ -143,6 +186,7 @@ func _process(delta: float) -> void:
 	var dt := minf(delta, 0.05)
 	time += dt
 	_regenerate(dt)
+	shield_flash = maxf(0.0, shield_flash - dt)
 	hero_throw_timer = maxf(0.0, hero_throw_timer - dt)
 	for i in range(effects.size() - 1, -1, -1):
 		effects[i].age += dt
@@ -156,7 +200,7 @@ func _process(delta: float) -> void:
 	if wave_remaining > 0 and _spawn_timer <= 0:
 		_spawn_zombie()
 		wave_remaining -= 1
-		_spawn_timer = maxf(0.22, 0.85 - wave * 0.045)
+		_spawn_timer = maxf(0.22, 0.85 - wave * 0.045) * float(DIFFICULTY_STATS[difficulty][4])
 	_throw_timer -= dt
 	if _throw_timer <= 0 and not zombies.is_empty():
 		_throw_boot()
@@ -169,17 +213,26 @@ func _process(delta: float) -> void:
 		if float(zombie.hp) <= 0.0:
 			continue
 		var direction: Vector2 = player_pos - zombie.pos
-		zombie.pos += direction.normalized() * float(zombie.speed) * dt
+		var dist := direction.length()
+		if zombie.kind == "spitter" and dist < 345.0 and dist > 1.0:
+			zombie.shot_wait = maxf(0.0, float(zombie.get("shot_wait", 0.85)) - dt)
+			if float(zombie.shot_wait) <= 0.0:
+				_launch_spit(zombie.pos, direction.normalized())
+				zombie.shot_wait = 2.35 * float(DIFFICULTY_STATS[difficulty][4])
+			if dist < 160.0:
+				var back: Vector2 = zombie.pos - direction.normalized() * float(zombie.speed) * dt * 0.68
+				zombie.pos = back.clamp(ARENA.position, ARENA.end)
+		else:
+			zombie.pos += direction.normalized() * float(zombie.speed) * dt
 		zombie.hit_flash = maxf(0, float(zombie.hit_flash) - dt)
-		if direction.length() < float(zombie.radius) + 18 and invulnerable <= 0:
-			_take_damage(18.0 if zombie.kind == "brute" else 10.0)
-			invulnerable = 0.8
-			zombie.pos -= direction.normalized() * 36
-			if hp <= 0:
-				running = false
-				state_changed.emit(get_state())
-				run_ended.emit()
+		if dist < float(zombie.radius) + 18 and invulnerable <= 0.0:
+			_take_hit(float(ZOMBIE_KINDS.get(zombie.kind, ZOMBIE_KINDS.walker)[3]))
+			zombie.pos -= direction.normalized() * 36.0
+			if _end_if_dead():
 				return
+	_tick_spit(dt)
+	if _end_if_dead():
+		return
 	for index in range(boots.size() - 1, -1, -1):
 		var boot: Dictionary = boots[index]
 		var previous: Vector2 = boot.pos
@@ -209,11 +262,12 @@ func _process(delta: float) -> void:
 			boots.remove_at(index)
 	for index in range(zombies.size() - 1, -1, -1):
 		if float(zombies[index].hp) <= 0:
-			coins += 4 if zombies[index].kind == "brute" else 2
+			coins += int(ZOMBIE_KINDS.get(zombies[index].kind, ZOMBIE_KINDS.walker)[4])
 			kills += 1
 			zombies.remove_at(index)
 	if wave_remaining == 0 and zombies.is_empty():
 		awaiting_upgrade = true
+		spit.clear()
 		state_changed.emit(get_state())
 		wave_cleared.emit()
 		return
@@ -221,6 +275,40 @@ func _process(delta: float) -> void:
 	if _notify_timer <= 0:
 		_notify_timer = 0.1
 		state_changed.emit(get_state())
+
+func _launch_spit(pos: Vector2, direction: Vector2) -> void:
+	if spit.size() < 48:
+		spit.append({"pos": pos + direction * 20.0, "vel": direction * 272.0, "life": 1.65})
+
+func _tick_spit(dt: float) -> void:
+	for i in range(spit.size() - 1, -1, -1):
+		var shot: Dictionary = spit[i]
+		var prev: Vector2 = shot.pos
+		shot.pos += shot.vel * dt
+		shot.life -= dt
+		if Geometry2D.get_closest_point_to_segment(player_pos, prev, shot.pos).distance_squared_to(player_pos) <= 23.0 * 23.0:
+			if invulnerable <= 0.0:
+				_take_hit(15.0)
+			spit.remove_at(i)
+		elif float(shot.life) <= 0.0 or not ARENA.grow(80.0).has_point(shot.pos):
+			spit.remove_at(i)
+
+func _take_hit(amount: float) -> void:
+	if shield_left > 0:
+		shield_left -= 1
+		shield_flash = 0.28
+		invulnerable = 0.46
+	else:
+		_take_damage(amount * float(DIFFICULTY_STATS[difficulty][2]))
+		invulnerable = 0.8
+
+func _end_if_dead() -> bool:
+	if hp > 0.0:
+		return false
+	running = false
+	state_changed.emit(get_state())
+	run_ended.emit()
+	return true
 
 func _take_damage(amount: float) -> void:
 	hp = maxf(0.0, hp - amount)
@@ -246,12 +334,25 @@ func _spawn_zombie() -> void:
 		1: pos = Vector2(ARENA.end.x + 24, _rng.randf_range(180, 1080))
 		2: pos = Vector2(_rng.randf_range(60, 660), ARENA.position.y - 24)
 		3: pos = Vector2(_rng.randf_range(60, 660), ARENA.end.y + 24)
-	var brute := wave >= 3 and _next_id % 5 == 0
-	var health := (32.0 + wave * 7) * (2.2 if brute else 1.0)
+	var kind := _zombie_kind(_next_id)
+	var spec: Array = ZOMBIE_KINDS[kind]
+	var health := (32.0 + wave * 7) * float(spec[0]) * float(DIFFICULTY_STATS[difficulty][0])
 	zombies.append({"id": _next_id, "pos": pos, "hp": health, "max_hp": health,
-		"speed": minf(150, 53 + wave * 5) * (0.65 if brute else 1.0),
-		"radius": 29.0 if brute else 20.0, "kind": "brute" if brute else "walker", "hit_flash": 0.0})
+		"speed": minf(150, 53 + wave * 5) * float(spec[1]) * float(DIFFICULTY_STATS[difficulty][1]),
+		"radius": float(spec[2]), "kind": kind, "hit_flash": 0.0, "shot_wait": _rng.randf_range(0.7, 1.35)})
 	_next_id += 1
+
+func _zombie_kind(id: int) -> String:
+	var early := maxi(0, difficulty - 1)
+	if wave >= 5 - early and id % 9 == 5:
+		return "tank"
+	if wave >= 4 - early and id % 7 == 3:
+		return "spitter"
+	if wave >= maxi(1, 2 - early) and id % 4 == 1:
+		return "runner"
+	if wave >= 3 and id % 5 == 0:
+		return "brute"
+	return "walker"
 
 func _throw_boot() -> void:
 	if zombies.is_empty():

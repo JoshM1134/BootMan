@@ -11,6 +11,17 @@ const ORANGE := Color('#f19a48')
 const YARD := preload("res://assets/fallback/loading-yard.svg")
 const WALKER := preload("res://assets/fallback/walker.png")
 const BRUTE := preload("res://assets/fallback/brute.png")
+const NEW_ZOMBIES := {
+	"runner": preload("res://assets/zombies/runner.svg"),
+	"tank": preload("res://assets/zombies/tank.svg"),
+	"spitter": preload("res://assets/zombies/spitter.svg"),
+}
+const SHIELD_BOOTS := [
+	preload("res://assets/shields/shield_basic.svg"),
+	preload("res://assets/shields/shield_reinforced.svg"),
+	preload("res://assets/shields/shield_aegis.svg"),
+]
+const SHIELD_COLORS := [Color("#c7ec9c"), Color("#8edbff"), Color("#f9d374")]
 const BootArt := preload("res://boot_art.gd")
 const MapArt := preload("res://map_art.gd")
 
@@ -22,6 +33,7 @@ func _draw() -> void:
 	if town:
 		MapArt.draw_map(self,4,clock)
 		_hero(game.player_pos,game.move_input)
+		_shield(game.player_pos)
 		return
 	var index: int = game.map_index if is_instance_valid(game) else 0
 	if index == 0:
@@ -39,8 +51,14 @@ func _draw() -> void:
 	for e in entities:
 		if e.get("hero", false):
 			_hero(e.p, game.move_input)
+			_shield(e.p)
 		else:
 			_zombie(e.p, e.z)
+	for shot in game.spit:
+		var p: Vector2 = shot.pos
+		draw_line(p - Vector2(shot.vel).normalized() * 20.0,p,Color("#abe75c"),5.0,true)
+		draw_circle(p,11.0,Color("#9cce4f"),true,-1.0,true)
+		draw_circle(p + Vector2(-2,-2),5.0,Color("#f1ffaf"),true,-1.0,true)
 	for b in game.boots:
 		BootArt.draw_flight(self,b,clock)
 	for effect in game.effects:
@@ -98,14 +116,37 @@ func _hero(p: Vector2, _velocity: Vector2) -> void:
 	draw_line(Vector2(4,-43+bob),Vector2(10,-43+bob),INK,3)
 	draw_set_transform(Vector2.ZERO)
 
+func _shield(center: Vector2) -> void:
+	var level := int(game.shield_level)
+	if level <= 0:
+		return
+	var tint: Color = SHIELD_COLORS[level - 1]
+	var left := int(game.shield_left)
+	var flash := float(game.shield_flash)
+	var maximum: int = game.SHIELD_COUNTS[level]
+	var radius := 58.0 + float(level) * 3.0
+	if left > 0 or flash > 0.0:
+		draw_arc(center, radius, 0.0, TAU, 56, Color(tint, 0.19 + flash * 1.6), 2.0 + flash * 7.0, true)
+	if flash > 0.0:
+		draw_arc(center, radius + (0.28 - flash) * 70.0, 0.0, TAU, 56, Color(tint, flash * 2.5), 3.0, true)
+	var tex: Texture2D = SHIELD_BOOTS[level - 1]
+	for i in range(left):
+		var angle := clock * (1.48 + level * 0.14) + TAU * float(i) / float(maximum)
+		draw_set_transform(center + Vector2.from_angle(angle) * radius, angle + PI * 0.5)
+		draw_texture_rect(tex,Rect2(-18,-18,36,36),false)
+	draw_set_transform(Vector2.ZERO)
+
 func _zombie(p: Vector2, z: Dictionary) -> void:
-	var heavy := str(z.get("kind", "")) == "brute"
-	var zoom := 1.25 if heavy else 1.0
-	var wobble := sin(clock * 8.5 + float(z.get("id", 0))) * 0.10
+	var kind := str(z.get("kind", "walker"))
+	var heavy := kind == "brute" or kind == "tank"
+	var zoom := 1.34 if kind == "tank" else (1.25 if heavy else 1.0)
+	var wobble := sin(clock * (15.0 if kind == "runner" else (4.5 if kind == "tank" else 8.5)) + float(z.get("id", 0))) * (0.17 if kind == "runner" else 0.10)
 	draw_set_transform(p, wobble, Vector2.ONE * zoom)
 	_ellipse(Vector2(0,15),Vector2(25,11),Color(0.0,0.0,0.0,0.40))
-	var tex := BRUTE if heavy else WALKER
-	var height := 92.0
+	var tex: Texture2D = NEW_ZOMBIES.get(kind, BRUTE if heavy else WALKER)
+	if kind == "spitter" and float(z.get("shot_wait", 1.0)) < 0.32:
+		draw_circle(Vector2(1,-27),26.0,Color(0.69,0.93,0.24,0.30))
+	var height := 106.0 if NEW_ZOMBIES.has(kind) else 92.0
 	var width := tex.get_width() * height / tex.get_height()
 	draw_texture_rect(tex,Rect2(-width * 0.5,-76 + absf(wobble) * 22.0,width,height),false,Color("#ffa77f") if float(z.get("hit_flash",0)) > 0 or float(z.get("burn",0.0)) > 0 else Color.WHITE)
 	draw_set_transform(Vector2.ZERO)
@@ -113,7 +154,7 @@ func _zombie(p: Vector2, z: Dictionary) -> void:
 	var max_hp := float(z.get("max_hp",hp))
 	if hp < max_hp and max_hp > 0:
 		draw_rect(Rect2(p.x-20,p.y-91*zoom,40,6),INK)
-		draw_rect(Rect2(p.x-19,p.y-91*zoom+1,38*hp/max_hp,4),ORANGE if heavy else LIME)
+		draw_rect(Rect2(p.x-19,p.y-91*zoom+1,38*clampf(hp/max_hp,0.0,1.0),4),ORANGE if heavy else LIME)
 
 func _ellipse(center: Vector2, radius: Vector2, color: Color) -> void:
 	var points := PackedVector2Array()

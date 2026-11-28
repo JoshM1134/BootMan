@@ -14,6 +14,8 @@ var health: ProgressBar
 var pause_button: Button
 var mode := "menu"
 var best_wave := 0
+var selected_difficulty := 1
+var mode_bests := [0, 0, 0, 0]
 var lifetime_kills := 0
 var credited_kills := 0
 var pointer := -1
@@ -49,6 +51,7 @@ var shop_wallet: Label
 var shop_note: Label
 var shop_next: Button
 var shop_tier: Button
+var shop_shield: Button
 var shop_boot_icon: TextureRect
 
 func _ready() -> void:
@@ -181,13 +184,19 @@ func _menu() -> void:
 	var cover = preload("res://title_menu.gd").new()
 	cover.best = best_wave
 	cover.kos = lifetime_kills
+	cover.difficulty = selected_difficulty
+	cover.difficulty_changed.connect(_select_difficulty)
 	cover.start.connect(_start)
 	cover.help.connect(_help)
 	overlay.add_child(cover)
 
+func _select_difficulty(index: int) -> void:
+	selected_difficulty = clampi(index, 0, Rules.DIFFICULTIES.size() - 1)
+	_save_progress()
+
 func _help() -> void:
 	_card("SOLE SURVIVOR", "Drag in the lower half of the screen to move.\nOn desktop, use WASD or arrow keys.")
-	var info := _label(overlay, "1  Boots fire at the nearest zombie automatically.\n\n2  Keep moving. Don't let the horde surround you.\n\n3  Get upgrades in town. Let your health recover, then use the gate.", Vector2(67,565), Vector2(580,280), 26)
+	var info := _label(overlay, "1  Boots fire at the nearest zombie automatically.\n\n2  Keep moving. Don't let the horde surround you.\n\n3  Buy a boot shield in town. Each orbiting boot blocks one hit and refills at the next wave. Watch for fast runners, tanks, and acid spitters.", Vector2(67,565), Vector2(580,310), 26)
 	info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_button(overlay, "GOT IT", Vector2(67,915), Vector2(586,85), _menu)
 
@@ -198,7 +207,7 @@ func _set_hud_visible(value: bool) -> void:
 func _start() -> void:
 	credited_kills = 0
 	last_combat_pos = Rules.ARENA.get_center()
-	game.start_run(true)
+	game.start_run(true, selected_difficulty)
 	_enter_town(true)
 
 func _wave_finished() -> void:
@@ -259,7 +268,10 @@ func _state(data: Dictionary) -> void:
 	var town := mode == "town" or mode == "shop" or (mode == "paused" and pause_return == "town")
 	art.town = town
 	hud.text = "DEPOT TOWN   •   $%d" % data.get("coins",0) if town else "WAVE %02d   •   %d KOs   •   $%d" % [data.get("wave",1),data.get("kills",0),data.get("coins",0)]
-	map_info.text = "%s   /   %s" % ["SAFE ZONE" if town else data.get("map_name", ""),data.get("boot_name", "")]
+	var max_b: int = data.get("shield_max", 0)
+	var difficulty_label: String = data.get("difficulty_name", "MEDIUM")
+	var place: String = "SAFE ZONE" if town else data.get("map_name", "")
+	map_info.text = "%s  /  %s%s" % [place, difficulty_label, "   ·   SHIELD %d/%d" % [data.get("shield_left",0),max_b] if max_b > 0 else ""]
 	health.max_value = data.get("max_hp",100)
 	health.value = data.get("hp",100)
 	var lower := health.value < 34
@@ -301,7 +313,7 @@ func _shop() -> void:
 	overlay.add_child(dim)
 	var card := Panel.new()
 	card.position = Vector2(38, 172)
-	card.size = Vector2(644, 935)
+	card.size = Vector2(644, 1010)
 	var ticket := _box(SHOP_SPRUCE, 8)
 	ticket.border_color = SHOP_MINT
 	ticket.shadow_color = Color(0, 0, 0, 0.5)
@@ -331,16 +343,20 @@ func _shop() -> void:
 	shop_tier.add_theme_stylebox_override("hover", _shop_tier_box(SHOP_ORANGE.lightened(0.12)))
 	shop_tier.add_theme_stylebox_override("pressed", _shop_tier_box(SHOP_ORANGE.darkened(0.15)))
 	shop_tier.add_theme_stylebox_override("disabled", _shop_tier_box(Color("1c3533")))
+	shop_shield = _button(overlay, "", Vector2(67, 579), Vector2(586, 83), _upgrade.bind("shield"), SHOP_MINT)
+	shop_shield.add_theme_font_size_override("font_size", 22)
+	shop_shield.add_theme_color_override("font_disabled_color", Color("afc3bc"))
+	_shop_button_style(shop_shield, SHOP_MINT)
 	shop_choices.clear()
 	for i in range(SHOP_IDS.size()):
 		var id: String = SHOP_IDS[i]
-		var button := _button(overlay, "", Vector2(67, 583 + i * 87), Vector2(586, 80), _upgrade.bind(id), SHOP_CREAM)
+		var button := _button(overlay, "", Vector2(67, 673 + i * 81), Vector2(586, 74), _upgrade.bind(id), SHOP_CREAM)
 		button.add_theme_font_size_override("font_size", 23)
 		button.add_theme_color_override("font_disabled_color", Color("afc3bc"))
 		_shop_button_style(button, SHOP_CREAM)
 		shop_choices[id] = button
-	shop_note = _label(overlay, "", Vector2(67, 858), Vector2(580, 42), 21, SHOP_MINT)
-	shop_next = _button(overlay, "BACK TO TOWN", Vector2(67, 939), Vector2(586, 82), _close_shop, SHOP_CREAM)
+	shop_note = _label(overlay, "", Vector2(67, 918), Vector2(580, 42), 21, SHOP_MINT)
+	shop_next = _button(overlay, "BACK TO TOWN", Vector2(67, 1002), Vector2(586, 82), _close_shop, SHOP_CREAM)
 	_shop_button_style(shop_next, SHOP_CREAM)
 	_refresh_shop(data)
 
@@ -377,7 +393,13 @@ func _refresh_shop(data: Dictionary, purchase: String = "") -> void:
 	shop_boot_icon.texture = BootArt.ICONS[next_tier]
 	shop_tier.text = "%s%s\n%s" % [Rules.TIER_NAMES[next_tier], "   /   BUY  $%d" % boot_cost if boot_cost > 0 else "   /   FULLY UPGRADED", Rules.TIER_EFFECT[next_tier]]
 	shop_tier.disabled = boot_cost <= 0 or wallet < boot_cost
-	var can_buy := not shop_tier.disabled
+	var shield: int = data.get("shield_level", 0)
+	var next_shield := mini(shield + 1, Rules.SHIELD_COUNTS.size() - 1)
+	var shield_price: int = Rules.SHIELD_COSTS[next_shield]
+	var shield_maxed := next_shield == shield
+	shop_shield.text = "%s  ·  %d BOOTS  /  %s\nBlocks one hit per boot; refills each wave" % [Rules.SHIELD_NAMES[next_shield], Rules.SHIELD_COUNTS[next_shield], "MAX LEVEL" if shield_maxed else "BUY  $%d" % shield_price]
+	shop_shield.disabled = shield_maxed or wallet < shield_price
+	var can_buy := not shop_tier.disabled or not shop_shield.disabled
 	shop_wallet.text = "$%d   /   %s EQUIPPED" % [wallet, Rules.TIER_NAMES[tier]]
 	for id in SHOP_IDS:
 		var button: Button = shop_choices[id]
@@ -389,6 +411,8 @@ func _refresh_shop(data: Dictionary, purchase: String = "") -> void:
 		can_buy = can_buy or not button.disabled
 	if purchase == "boot":
 		shop_note.text = "%s equipped." % Rules.TIER_NAMES[tier]
+	elif purchase == "shield":
+		shop_note.text = "%s equipped: %d hits blocked." % [Rules.SHIELD_NAMES[shield], Rules.SHIELD_COUNTS[shield]]
 	elif purchase != "":
 		shop_note.text = "%s upgraded%s" % [SHOP_NAMES[purchase], "." if can_buy else ". Save the rest for later."]
 	elif can_buy:
@@ -410,19 +434,27 @@ func _game_over() -> void:
 	_commit_progress()
 	var data: Dictionary = game.get_state()
 	_card("OUT OF SOLE", "You reached wave %d and booted %d zombies.\nEvery great boot gets back up." % [data.get("wave",1),data.get("kills",0)])
-	_label(overlay,"PERSONAL BEST  •  WAVE %d" % best_wave,Vector2(67,575),Vector2(585,60),28,LIME)
+	_label(overlay,"%s BEST  •  WAVE %d" % [Rules.DIFFICULTIES[selected_difficulty], mode_bests[selected_difficulty]],Vector2(67,575),Vector2(585,60),28,LIME)
 	_button(overlay,"ONE MORE RUN",Vector2(67,690),Vector2(586,90),_start,ORANGE)
 	_button(overlay,"MAIN MENU",Vector2(67,805),Vector2(586,80),_menu)
 
 func _commit_progress() -> void:
 	var data: Dictionary = game.get_state()
-	best_wave = maxi(best_wave,int(data.get("wave",0)))
+	var reached := int(data.get("wave",0))
+	best_wave = maxi(best_wave, reached)
+	var used := clampi(int(data.get("difficulty", 1)), 0, Rules.DIFFICULTIES.size() - 1)
+	mode_bests[used] = maxi(int(mode_bests[used]), reached)
 	var kills := int(data.get("kills",0))
 	lifetime_kills += maxi(0,kills-credited_kills)
 	credited_kills = kills
+	_save_progress()
+
+func _save_progress() -> void:
 	var file := ConfigFile.new()
 	file.set_value("progress","best_wave",best_wave)
 	file.set_value("progress","lifetime_kills",lifetime_kills)
+	file.set_value("progress","difficulty",selected_difficulty)
+	file.set_value("progress","mode_bests",mode_bests)
 	file.save("user://progress.cfg")
 
 func _load_progress() -> void:
@@ -430,6 +462,10 @@ func _load_progress() -> void:
 	if file.load("user://progress.cfg") == OK:
 		best_wave = int(file.get_value("progress","best_wave",0))
 		lifetime_kills = int(file.get_value("progress","lifetime_kills",0))
+		selected_difficulty = clampi(int(file.get_value("progress","difficulty",1)), 0, Rules.DIFFICULTIES.size() - 1)
+		var saved: Variant = file.get_value("progress","mode_bests",[0,best_wave,0,0])
+		if saved is Array and saved.size() == Rules.DIFFICULTIES.size():
+			mode_bests = saved
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and mode in ["playing","town"] and is_instance_valid(game):
