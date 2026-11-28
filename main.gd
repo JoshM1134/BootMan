@@ -36,6 +36,9 @@ const INTERACTION_RADIUS := 115.0
 var map_info: Label
 var hud_back: Panel
 var health_text: Label
+var house_health: ProgressBar
+var house_health_text: Label
+var house_health_low := false
 var town_button: Button
 var town_target := ""
 var pause_return := "playing"
@@ -94,6 +97,19 @@ func _ready() -> void:
 	health_text.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	health_text.add_theme_color_override("font_outline_color", Color("10282b"))
 	health_text.add_theme_constant_override("outline_size", 5)
+	house_health = ProgressBar.new()
+	house_health.position = Vector2(302,100)
+	house_health.size = Vector2(258,27)
+	house_health.show_percentage = false
+	house_health.add_theme_stylebox_override("background",_box(INK,7))
+	house_health.add_theme_stylebox_override("fill",_box(Color("e0b374"),7))
+	house_health.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ui.add_child(house_health)
+	house_health_text = _label(ui, "", Vector2(302,100), Vector2(258,27), 17, Color.WHITE)
+	house_health_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	house_health_text.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	house_health_text.add_theme_color_override("font_outline_color",Color("10282b"))
+	house_health_text.add_theme_constant_override("outline_size",5)
 	town_button = _button(ui, "", Vector2(217, 1148), Vector2(462, 78), _town_interact, SHOP_ORANGE)
 	town_button.hide()
 	pause_button = _button(ui, "Ⅱ", Vector2(595, 28), Vector2(90, 80), _pause, LIME)
@@ -198,17 +214,17 @@ func _select_difficulty(index: int) -> void:
 
 func _help() -> void:
 	_card("SOLE SURVIVOR", "Drag in the lower half of the screen to move.\nOn desktop, use WASD or arrow keys.")
-	var info := _label(overlay, "1  Boots fire at the nearest zombie automatically.\n\n2  Keep moving. Don't let the horde surround you.\n\n3  Buy a boot shield in town. Each orbiting boot blocks one hit and refills at the next wave. Watch for fast runners, tanks, and acid spitters.", Vector2(67,565), Vector2(580,310), 26)
+	var info := _label(overlay, "1  Boots fire at the nearest zombie automatically.\n\n2  The horde enters from the top. Keep it away from the old farmhouse at the bottom.\n\n3  Town restores your HP, not the farmhouse's. Stock up between waves; shields protect you from hits.", Vector2(67,565), Vector2(580,310), 26)
 	info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_button(overlay, "GOT IT", Vector2(67,915), Vector2(586,85), _menu)
 
 func _set_hud_visible(value: bool) -> void:
-	for panel in [hud_back, hud, map_info, health, health_text]:
+	for panel in [hud_back, hud, map_info, health, health_text, house_health, house_health_text]:
 		panel.visible = value
 
 func _start() -> void:
 	credited_kills = 0
-	last_combat_pos = Rules.ARENA.get_center()
+	last_combat_pos = Rules.HERO_DEFENSE_START
 	game.start_run(true, selected_difficulty)
 	_enter_town(true)
 
@@ -300,7 +316,7 @@ func _state(data: Dictionary) -> void:
 	hud.text = "DEPOT TOWN   •   $%d" % data.get("coins",0) if town else "WAVE %02d   •   %d KOs   •   $%d" % [data.get("wave",1),data.get("kills",0),data.get("coins",0)]
 	var max_b: int = data.get("shield_max", 0)
 	var difficulty_label: String = data.get("difficulty_name", "MEDIUM")
-	var place: String = "SAFE ZONE" if town else data.get("map_name", "")
+	var place := "SAFE ZONE" if town else "FARMHOUSE DEFENSE"
 	map_info.text = "%s  /  %s%s" % [place, difficulty_label, "   ·   SHIELD %d/%d" % [data.get("shield_left",0),max_b] if max_b > 0 else ""]
 	health.max_value = data.get("max_hp",100)
 	health.value = data.get("hp",100)
@@ -310,6 +326,18 @@ func _state(data: Dictionary) -> void:
 		health.add_theme_stylebox_override("fill", _box(Color("ed683f") if lower else LIME, 7))
 	var recovering: bool = health.value < health.max_value and health.value > 0.0 and (town or float(data.get("regen_wait", 0.0)) <= 0)
 	health_text.text = "%d / %d HP%s" % [floori(health.value), int(health.max_value), "   + RECOVERING" if recovering else ""]
+
+	health.size.x = 530 if town else 260
+	health_text.size.x = health.size.x
+	house_health.visible = health.visible and not town and mode != "defense"
+	house_health_text.visible = house_health.visible
+	house_health.max_value = data.get("house_max_hp",210)
+	house_health.value = data.get("house_hp",210)
+	house_health_text.text = "HOUSE  %d / %d" % [ceili(house_health.value),int(house_health.max_value)]
+	var house_low := house_health.value < house_health.max_value * 0.40
+	if house_low != house_health_low:
+		house_health_low = house_low
+		house_health.add_theme_stylebox_override("fill",_box(Color("ed683f") if house_low else Color("e0b374"),7))
 
 func _pause() -> void:
 	if mode not in ["playing", "town"]:
@@ -463,7 +491,9 @@ func _game_over() -> void:
 	mode = "over"
 	_commit_progress()
 	var data: Dictionary = game.get_state()
-	_card("OUT OF SOLE", "You reached wave %d and booted %d zombies.\nEvery great boot gets back up." % [data.get("wave",1),data.get("kills",0)])
+	var destroyed := float(data.get("house_hp",1)) <= 0.0
+	var outcome := "The farmhouse was overrun." if destroyed else "Every great boot gets back up."
+	_card("FARMHOUSE LOST" if destroyed else "OUT OF SOLE", "You reached wave %d and booted %d zombies.\n%s" % [data.get("wave",1),data.get("kills",0),outcome])
 	_label(overlay,"%s BEST  •  WAVE %d" % [Rules.DIFFICULTIES[selected_difficulty], mode_bests[selected_difficulty]],Vector2(67,575),Vector2(585,60),28,LIME)
 	_button(overlay,"ONE MORE RUN",Vector2(67,690),Vector2(586,90),_start,ORANGE)
 	_button(overlay,"MAIN MENU",Vector2(67,805),Vector2(586,80),_menu)
@@ -581,4 +611,5 @@ func _draw_stick() -> void:
 			var help_text := "DRAG TO MOVE · AUTO THROW"
 			if mode == "town":
 				help_text = "REST AREA · FASTER HEALING" if game.player_pos.distance_to(TOWN_REST) <= 89.0 else "MOVE TO SHOP OR WAVE GATE"
-			controls_art.draw_string(ThemeDB.fallback_font,Vector2(235,1160),help_text,HORIZONTAL_ALIGNMENT_LEFT,-1,20,Color("8ba5a1"))
+			var hint_y := 1160.0 if mode == "town" else 1234.0
+			controls_art.draw_string(ThemeDB.fallback_font,Vector2(235,hint_y),help_text,HORIZONTAL_ALIGNMENT_LEFT,-1,20,Color("8ba5a1"))

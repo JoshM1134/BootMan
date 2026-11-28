@@ -15,6 +15,10 @@ const NEW_ZOMBIES := {
 	"runner": preload("res://assets/zombies/runner.svg"),
 	"tank": preload("res://assets/zombies/tank.svg"),
 	"spitter": preload("res://assets/zombies/spitter.svg"),
+	"scarecrow": preload("res://assets/farm/zombie_scarecrow.svg"),
+	"miner": preload("res://assets/farm/zombie_miner.svg"),
+	"roadhog": preload("res://assets/farm/zombie_roadhog.svg"),
+	"blight": preload("res://assets/farm/zombie_blight.svg"),
 }
 const SHIELD_BOOTS := [
 	preload("res://assets/shields/shield_basic.svg"),
@@ -25,6 +29,9 @@ const SHIELD_COLORS := [Color("#c7ec9c"), Color("#8edbff"), Color("#f9d374")]
 const BootArt := preload("res://boot_art.gd")
 const TD_GARAGE := preload("res://assets/td/garage.svg")
 const MapArt := preload("res://map_art.gd")
+const FarmRules := preload("res://gameplay.gd")
+const HOUSE := preload("res://assets/farm/farmhouse.svg")
+const HOUSE_DAMAGED := preload("res://assets/farm/farmhouse_damaged.svg")
 
 func _process(delta: float) -> void:
 	clock += delta
@@ -47,6 +54,7 @@ func _draw() -> void:
 		_arena()
 	else:
 		MapArt.draw_map(self,index,clock)
+	_farmhouse()
 	if not is_instance_valid(game):
 		_hero(Vector2(360, 680), Vector2.ZERO)
 		return
@@ -81,6 +89,35 @@ func _arena() -> void:
 		draw_circle(p,23,Color(1.0,0.52,0.25,strength*0.35))
 		draw_circle(p,12,Color(1.0,0.52,0.25,strength))
 		draw_circle(p,4,Color("#ffc577"))
+
+func _farmhouse() -> void:
+	var center := FarmRules.HOUSE_CENTER
+	var ratio := clampf(float(game.house_hp) / float(game.house_max_hp),0.0,1.0) if is_instance_valid(game) else 1.0
+	var flash := float(game.house_hit_flash) if is_instance_valid(game) else 0.0
+	# A gravel yard and a wide approach make the objective consistent across districts.
+	_poly([Vector2(24,1074),Vector2(180,1024),Vector2(237,993),Vector2(483,993),Vector2(540,1024),Vector2(696,1074),Vector2(696,1164),Vector2(24,1164)],Color("#273b34"))
+	_poly([Vector2(184,1069),Vector2(264,998),Vector2(456,998),Vector2(536,1069),Vector2(536,1167),Vector2(184,1167)],Color("#5e5744"))
+	draw_line(Vector2(20,1074),Vector2(180,1024),Color("#80735a"),3.0,true)
+	draw_line(Vector2(700,1074),Vector2(540,1024),Color("#80735a"),3.0,true)
+	for dir in [-1,1]:
+		draw_line(Vector2(360+dir*176,1070),Vector2(360+dir*325,1111),Color("#9d865a"),5.0,true)
+		for i in range(4):
+			var fence := Vector2(360+dir*(177+i*43),1070+i*12)
+			draw_line(fence+Vector2(0,-8),fence+Vector2(0,11),Color("#d0ae72"),6.0,true)
+	for i in range(3):
+		var p := Vector2(196.0+164.0*i,170.0)
+		var fade := 0.25 + 0.12 * sin(clock*2.8+i*0.25)
+		draw_polyline(PackedVector2Array([p+Vector2(-13,-4),p+Vector2(0,8),p+Vector2(13,-4)]),Color(0.97,0.57,0.28,fade),4.0,true)
+	var house := HOUSE_DAMAGED if ratio <= 0.48 else HOUSE
+	var shift := sin(clock*77.0) * flash * 9.0
+	draw_texture_rect(house,Rect2(center+Vector2(-166+shift,-86),Vector2(332,207.5)),false,
+		Color.WHITE.lerp(Color("#ff936e"),flash * 1.85))
+	if ratio <= 0.48:
+		for i in range(3):
+			var f := fposmod(clock*0.72+i*0.333,1.0)
+			draw_circle(center+Vector2(69.0+sin(f*TAU)*7.0,-55.0-f*36.0),5.0+f*6.0,Color(0.53,0.47,0.43,(1.0-f)*0.38),true,-1.0,true)
+	draw_style_box(_box(INK,7),Rect2(268,1165,184,34))
+	draw_string(ThemeDB.fallback_font,Vector2(274,1188),"OLD FARMHOUSE",HORIZONTAL_ALIGNMENT_CENTER,172,17,Color("#f0d6a0"))
 
 func _hero(p: Vector2, _velocity: Vector2) -> void:
 	var bob := sin(clock * 12) * 3.2 * minf(_velocity.length(), 1.0)
@@ -148,12 +185,15 @@ func _zombie(p: Vector2, z: Dictionary) -> void:
 	var heavy := kind == "brute" or kind == "tank"
 	var zoom := 1.34 if kind == "tank" else (1.25 if heavy else 1.0)
 	var wobble := sin(clock * (15.0 if kind == "runner" else (4.5 if kind == "tank" else 8.5)) + float(z.get("id", 0))) * (0.17 if kind == "runner" else 0.10)
-	draw_set_transform(p, wobble, Vector2.ONE * zoom)
+	if bool(z.get("at_house",false)):
+		wobble += sin(clock*22.0+float(z.get("id",0))) * 0.14
+	draw_set_transform(p,wobble,Vector2.ONE*zoom)
 	_ellipse(Vector2(0,15),Vector2(25,11),Color(0.0,0.0,0.0,0.40))
-	var tex: Texture2D = NEW_ZOMBIES.get(kind, BRUTE if heavy else WALKER)
+	var skin := str(z.get("skin",kind))
+	var tex: Texture2D = NEW_ZOMBIES.get(skin, BRUTE if heavy else WALKER)
 	if kind == "spitter" and float(z.get("shot_wait", 1.0)) < 0.32:
 		draw_circle(Vector2(1,-27),26.0,Color(0.69,0.93,0.24,0.30))
-	var height := 106.0 if NEW_ZOMBIES.has(kind) else 92.0
+	var height := 106.0 if NEW_ZOMBIES.has(skin) else 92.0
 	var width := tex.get_width() * height / tex.get_height()
 	draw_texture_rect(tex,Rect2(-width * 0.5,-76 + absf(wobble) * 22.0,width,height),false,Color("#ffa77f") if float(z.get("hit_flash",0)) > 0 or float(z.get("burn",0.0)) > 0 else Color.WHITE)
 	draw_set_transform(Vector2.ZERO)

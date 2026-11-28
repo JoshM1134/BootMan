@@ -12,3 +12,6 @@ armored boot and a glowing aegis. The shield ring shows the remaining hits visua
 
 ## Tower Defense
 Original Astra-authored SVGs in `assets/td/`: two yard backgrounds, pickup, garage, menu badge, three towers and three attack effects. The game animates the moving enemies and effects and draws the routes, build pads and ranges from the simulation.
+
+## Farmhouse Defense
+Astra supplied four new survivor-mode enemy models plus two condition states for the old farmhouse, under `assets/farm/`.

@@ -12,6 +12,10 @@ const TIER_COST := [0, 24, 52, 88]
 const TIER_EFFECT := ["Heavy steel impact", "Pierces 2 zombies", "Splash damage + burn", "Chains to 2 more zombies"]
 const MAP_NAMES := ["LOADING YARD", "COLD STORAGE", "ROOFTOP RELAY", "POWER SUBSTATION"]
 const MAP_INTERVAL := 3
+const HOUSE_CENTER := Vector2(360, 1074)
+const HOUSE_APPROACH_Y := 986.0
+const HERO_DEFENSE_START := Vector2(360, 774)
+const HOUSE_MAX_BY_MODE := [240.0, 210.0, 185.0, 160.0]
 const BURN_DURATION := 1.45
 const REGEN_DELAY := 3.6
 const REGEN_RATE := 4.5
@@ -50,6 +54,9 @@ var hero_throw_angle := 0.0
 var regen_wait := 0.0
 var hp := 100.0
 var max_hp := 100.0
+var house_hp := 210.0
+var house_max_hp := 210.0
+var house_hit_flash := 0.0
 var wave := 0
 var kills := 0
 var coins := 0
@@ -78,7 +85,7 @@ func start_run(wait_in_town: bool = false, setting: int = 1) -> void:
 	spit.clear()
 	_next_id = 0
 	_notify_timer = 0.0
-	player_pos = Vector2(360, 640)
+	player_pos = HERO_DEFENSE_START
 	zombies.clear()
 	boots.clear()
 	effects.clear()
@@ -87,6 +94,9 @@ func start_run(wait_in_town: bool = false, setting: int = 1) -> void:
 	hero_throw_timer = 0.0
 	regen_wait = 0.0
 	hp = max_hp
+	house_max_hp = HOUSE_MAX_BY_MODE[difficulty]
+	house_hp = house_max_hp
+	house_hit_flash = 0.0
 	wave = 0
 	kills = 0
 	coins = 0
@@ -117,6 +127,7 @@ func get_upgrade_cost(id: String) -> int:
 
 func get_state() -> Dictionary:
 	return {"hp": hp, "max_hp": max_hp, "wave": wave, "kills": kills,
+		"house_hp": house_hp, "house_max_hp": house_max_hp,
 		"coins": coins, "upgrades": upgrades.duplicate(), "running": running,
 		"paused": paused, "awaiting_upgrade": awaiting_upgrade,
 		"difficulty": difficulty, "difficulty_name": DIFFICULTIES[difficulty],
@@ -165,12 +176,13 @@ func _next_wave() -> void:
 	wave += 1
 	var next_map := floori(float(wave - 1) / MAP_INTERVAL) % MAP_NAMES.size()
 	if next_map != map_index or wave == 1:
-		player_pos = ARENA.get_center()
+		player_pos = HERO_DEFENSE_START
 	map_index = next_map
 	awaiting_upgrade = false
 	wave_remaining = maxi(1, roundi((6 + wave * 3) * float(DIFFICULTY_STATS[difficulty][3])))
 	shield_left = SHIELD_COUNTS[shield_level]
 	shield_flash = 0.0
+	house_hit_flash = 0.0
 	spit.clear()
 	_spawn_timer = 0.4
 	_throw_timer = 0.0
@@ -187,6 +199,7 @@ func _process(delta: float) -> void:
 	time += dt
 	_regenerate(dt)
 	shield_flash = maxf(0.0, shield_flash - dt)
+	house_hit_flash = maxf(0.0, house_hit_flash - dt)
 	hero_throw_timer = maxf(0.0, hero_throw_timer - dt)
 	for i in range(effects.size() - 1, -1, -1):
 		effects[i].age += dt
@@ -196,6 +209,9 @@ func _process(delta: float) -> void:
 	player_pos += move_input * (215.0 + int(upgrades.speed) * 28.0) * dt
 	player_pos.x = clampf(player_pos.x, ARENA.position.x + 22, ARENA.end.x - 22)
 	player_pos.y = clampf(player_pos.y, ARENA.position.y + 22, ARENA.end.y - 22)
+	# Central farmhouse footprint stays closed to both the hero and horde.
+	if absf(player_pos.x - HOUSE_CENTER.x) < 145.0 and player_pos.y > HOUSE_APPROACH_Y + 1.0:
+		player_pos.y = HOUSE_APPROACH_Y + 1.0
 	_spawn_timer -= dt
 	if wave_remaining > 0 and _spawn_timer <= 0:
 		_spawn_zombie()
@@ -212,22 +228,31 @@ func _process(delta: float) -> void:
 			zombie.hp -= float(zombie.get("burn_dps", 0.0)) * burn_step
 		if float(zombie.hp) <= 0.0:
 			continue
-		var direction: Vector2 = player_pos - zombie.pos
-		var dist := direction.length()
-		if zombie.kind == "spitter" and dist < 345.0 and dist > 1.0:
+		var to_player: Vector2 = player_pos - zombie.pos
+		var player_dist := to_player.length()
+		if zombie.kind == "spitter" and player_dist < 345.0 and player_dist > 1.0:
 			zombie.shot_wait = maxf(0.0, float(zombie.get("shot_wait", 0.85)) - dt)
 			if float(zombie.shot_wait) <= 0.0:
-				_launch_spit(zombie.pos, direction.normalized())
+				_launch_spit(zombie.pos, to_player.normalized())
 				zombie.shot_wait = 2.35 * float(DIFFICULTY_STATS[difficulty][4])
-			if dist < 160.0:
-				var back: Vector2 = zombie.pos - direction.normalized() * float(zombie.speed) * dt * 0.68
-				zombie.pos = back.clamp(ARENA.position, ARENA.end)
+		var destination := Vector2(float(zombie.get("house_target_x", HOUSE_CENTER.x)), HOUSE_APPROACH_Y)
+		var here: Vector2 = zombie.pos
+		var at_house := here.distance_squared_to(destination) <= 7.0 * 7.0
+		if at_house:
+			zombie.house_wait = float(zombie.get("house_wait", 0.42)) - dt
+			if float(zombie.house_wait) <= 0.0:
+				_damage_house(float(ZOMBIE_KINDS.get(zombie.kind, ZOMBIE_KINDS.walker)[3]) * 0.70)
+				zombie.house_wait = 1.12 if zombie.kind == "runner" else 1.46
+				if _end_if_dead():
+					return
 		else:
-			zombie.pos += direction.normalized() * float(zombie.speed) * dt
-		zombie.hit_flash = maxf(0, float(zombie.hit_flash) - dt)
-		if dist < float(zombie.radius) + 18 and invulnerable <= 0.0:
+			zombie.pos = here.move_toward(destination, float(zombie.speed) * dt)
+			zombie.house_wait = maxf(float(zombie.get("house_wait", 0.42)), 0.23)
+		zombie.at_house = at_house
+		zombie.hit_flash = maxf(0.0, float(zombie.hit_flash) - dt)
+		if player_dist < float(zombie.radius) + 18 and invulnerable <= 0.0:
 			_take_hit(float(ZOMBIE_KINDS.get(zombie.kind, ZOMBIE_KINDS.walker)[3]))
-			zombie.pos -= direction.normalized() * 36.0
+			zombie.pos -= to_player.normalized() * 36.0
 			if _end_if_dead():
 				return
 	_tick_spit(dt)
@@ -303,12 +328,16 @@ func _take_hit(amount: float) -> void:
 		invulnerable = 0.8
 
 func _end_if_dead() -> bool:
-	if hp > 0.0:
+	if hp > 0.0 and house_hp > 0.0:
 		return false
 	running = false
 	state_changed.emit(get_state())
 	run_ended.emit()
 	return true
+
+func _damage_house(amount: float) -> void:
+	house_hp = maxf(0.0, house_hp - amount * float(DIFFICULTY_STATS[difficulty][2]))
+	house_hit_flash = 0.30
 
 func _take_damage(amount: float) -> void:
 	hp = maxf(0.0, hp - amount)
@@ -327,20 +356,31 @@ func recover_in_town(delta: float) -> void:
 	hp = minf(max_hp, hp + TOWN_REGEN_RATE * delta)
 
 func _spawn_zombie() -> void:
-	var side := _rng.randi_range(0, 3)
-	var pos := Vector2.ZERO
-	match side:
-		0: pos = Vector2(ARENA.position.x - 24, _rng.randf_range(180, 1080))
-		1: pos = Vector2(ARENA.end.x + 24, _rng.randf_range(180, 1080))
-		2: pos = Vector2(_rng.randf_range(60, 660), ARENA.position.y - 24)
-		3: pos = Vector2(_rng.randf_range(60, 660), ARENA.end.y + 24)
+	# Spread the whole horde across the north edge; no lateral or rear spawns.
+	var lane := posmod(_next_id * 3 + wave, 7)
+	var pos := Vector2(69.0 + 97.0 * lane + _rng.randf_range(-17.0, 17.0), ARENA.position.y - 24.0)
+	var destination_x := HOUSE_CENTER.x + float((lane % 5) - 2) * 45.0
 	var kind := _zombie_kind(_next_id)
 	var spec: Array = ZOMBIE_KINDS[kind]
 	var health := (32.0 + wave * 7) * float(spec[0]) * float(DIFFICULTY_STATS[difficulty][0])
 	zombies.append({"id": _next_id, "pos": pos, "hp": health, "max_hp": health,
 		"speed": minf(150, 53 + wave * 5) * float(spec[1]) * float(DIFFICULTY_STATS[difficulty][1]),
-		"radius": float(spec[2]), "kind": kind, "hit_flash": 0.0, "shot_wait": _rng.randf_range(0.7, 1.35)})
+		"radius": float(spec[2]), "kind": kind, "skin": _zombie_skin(kind, _next_id),
+		"hit_flash": 0.0, "shot_wait": _rng.randf_range(0.7, 1.35),
+		"house_target_x": destination_x, "house_wait": 0.42 + float(lane % 3) * 0.06, "at_house": false})
 	_next_id += 1
+
+func _zombie_skin(kind: String, id: int) -> String:
+	match kind:
+		"walker":
+			return "scarecrow" if id % 2 == 0 else "walker"
+		"brute":
+			return "miner" if id % 2 == 0 else "brute"
+		"runner":
+			return "roadhog" if id % 3 != 0 else "runner"
+		"spitter":
+			return "blight" if id % 3 != 0 else "spitter"
+	return kind
 
 func _zombie_kind(id: int) -> String:
 	var early := maxi(0, difficulty - 1)

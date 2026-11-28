@@ -36,15 +36,24 @@ func run() -> void:
 	click(Vector2(198,1002))
 	assert(td.stage == "playing")
 	td.rules.scrap = 300
-	for i in range(3):
-		var pad: Vector2 = td.rules.pads[2+i]
-		click(td.BOARD.position+pad*td._scale())
-		assert(td.selected == 2+i)
-		click(Vector2(130+i*229,924))
-		assert(td.rules.towers[2+i].get("kind",-1) == i)
-	click(Vector2(355,1141))
+	var pad: Vector2 = td.rules.pads[0]
+	click(td.BOARD.position+(pad-td.camera)*td.ZOOM)
+	assert(td.selected == 0)
+	click(Vector2(130,1082))
+	assert(td.rules.towers[0].get("kind",-1) == 0)
+	click(Vector2(355,1082))
+	assert(td.rules.towers[0].level == 2)
+	var onward: Vector2 = td.rules.pads[4]
+	click(td.BOARD.position+(onward-td.camera)*td.ZOOM)
+	assert(td.selected == 4 and not td._near_pad())
+	for t in range(55):
+		td._process(0.05)
+	assert(td._near_pad() and td.camera.x > 95)
+	click(Vector2(602,1082))
+	assert(td.rules.towers[4].get("kind",-1) == 2)
+	click(Vector2(355,1200))
 	assert(td.rules.active)
-	for i in range(185):
+	for i in range(145):
 		td._process(0.05)
 	await snap("depot")
 	td._start_yard(1)

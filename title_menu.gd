@@ -31,7 +31,7 @@ func _ready() -> void:
 	cover.position = Vector2(30,248)
 	cover.size = Vector2(660,419)
 	_fill(Rect2(30,667,660,6),ORANGE)
-	_label("THROW BOOTS. CLEAR THE DEAD.",Rect2(30,689,660,40),33,CREAM)
+	_label("THROW BOOTS. HOLD THE FARM.",Rect2(30,689,660,40),33,CREAM)
 	_label("BEST WAVE   %02d     /     TOTAL KOs   %d" % [best,kos], Rect2(30,741,660,38),23,MINT)
 	_label("DIFFICULTY",Rect2(30,793,660,30),21,CREAM)
 	for i in range(Rules.DIFFICULTIES.size()):

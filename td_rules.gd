@@ -3,6 +3,7 @@ extends RefCounted
 const COSTS := [65, 100, 85]
 const WAVE_COUNT := 10
 const MAX_LEVEL := 3
+const MAX_CUSTOM_TOWERS := 6
 const RANGES := [145.0, 122.0, 154.0]
 const RELOADS := [0.67, 1.16, 0.62]
 const DAMAGES := [29.0, 29.0, 14.0]
@@ -26,6 +27,7 @@ var active := false
 var result := ""
 var notice := ""
 var _difficulty := 1
+var _built_custom := 0
 var _queued := 0
 var _spawn_index := 0
 var _spawn_wait := 0.0
@@ -34,6 +36,7 @@ var _path_length := 0.0
 
 func setup(map_index: int, difficulty: int) -> void:
 	_difficulty = clampi(difficulty, 0, MODES.size() - 1)
+	_built_custom = 0
 	if map_index == 1:
 		route = PackedVector2Array([Vector2(-35,376), Vector2(166,376), Vector2(166,204),
 			Vector2(351,204), Vector2(351,408), Vector2(556,408), Vector2(556,139),
@@ -88,6 +91,33 @@ func build(pad: int, kind: int) -> bool:
 	towers[pad] = {"kind":kind, "level":1, "cooldown":0.0}
 	notice = "Defense placed."
 	return true
+
+func can_place_custom(pos: Vector2) -> bool:
+	if not result.is_empty() or _built_custom >= MAX_CUSTOM_TOWERS or not Rect2(38,54,884,432).has_point(pos):
+		return false
+	if pos.distance_squared_to(route[-1]+Vector2(43,0)) < 77.0*77.0:
+		return false
+	for spot in pads:
+		if pos.distance_squared_to(spot) < 56.0*56.0:
+			return false
+	for i in range(1,route.size()):
+		var closest := Geometry2D.get_closest_point_to_segment(pos,route[i-1],route[i])
+		if pos.distance_squared_to(closest) < 48.0*48.0:
+			return false
+	return true
+
+func build_custom(pos: Vector2, kind: int) -> int:
+	if kind < 0 or kind >= COSTS.size() or scrap < int(COSTS[kind]) or not can_place_custom(pos):
+		return -1
+	pads.append(pos)
+	towers.append({})
+	var index := pads.size()-1
+	if build(index,kind):
+		_built_custom += 1
+		return index
+	pads.remove_at(index)
+	towers.remove_at(index)
+	return -1
 
 func upgrade(pad: int) -> bool:
 	var cost := upgrade_cost(pad)
