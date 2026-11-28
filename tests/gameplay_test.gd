@@ -6,7 +6,7 @@ func _initialize() -> void:
 	game.set_process(false)
 	game.start_run()
 	assert(game.wave == 1)
-	assert(game.wave_remaining == 9)
+	assert(game.wave_remaining == 11)
 	assert(game.hp == 100)
 	game.set_move(Vector2(99, 0))
 	assert(game.move_input.length() <= 1.0)

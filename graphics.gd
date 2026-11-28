@@ -27,6 +27,7 @@ const SHIELD_BOOTS := [
 ]
 const SHIELD_COLORS := [Color("#c7ec9c"), Color("#8edbff"), Color("#f9d374")]
 const BootArt := preload("res://boot_art.gd")
+const FIELD_LAUNCHER := preload("res://assets/td/launcher.svg")
 const CHEVY := preload("res://assets/td/truck.svg")
 const TD_GARAGE := preload("res://assets/td/garage.svg")
 const MapArt := preload("res://map_art.gd")
@@ -59,6 +60,7 @@ func _draw() -> void:
 	if not is_instance_valid(game):
 		_hero(Vector2(360, 680), Vector2.ZERO)
 		return
+	_field_defenses()
 	var entities: Array = []
 	for z in game.zombies:
 		entities.append({"p": z.get("pos", Vector2.ZERO), "z": z})
@@ -83,8 +85,61 @@ func _draw() -> void:
 	for effect in game.effects:
 		if String(effect.kind).begins_with("chevy_"):
 			_draw_chevy_fx(effect)
+		elif effect.kind == "fence_hit" or effect.kind == "launcher_built":
+			_draw_field_fx(effect)
 		else:
 			BootArt.draw_fx(self,effect,clock)
+
+func _field_defenses() -> void:
+	for section in range(3):
+		var x := FarmRules.FENCE_X + section*FarmRules.FENCE_SECTION_WIDTH
+		var width := FarmRules.FENCE_SECTION_WIDTH-6.0
+		var y := FarmRules.FENCE_Y
+		var hp_left := clampf(float(game.fence_health[section])/FarmRules.FENCE_HP,0.0,1.0)
+		var beam := Color("#b38952") if hp_left > 0.45 else Color("#936441")
+		var post_count := 8
+		var broken := hp_left <= 0.0
+		if not broken:
+			draw_line(Vector2(x,y+9), Vector2(x+width,y+9),Color(0,0,0,0.55),14,true)
+			draw_line(Vector2(x,y-5), Vector2(x+width,y-5),INK,10,true)
+			draw_line(Vector2(x,y-5), Vector2(x+width,y-5),beam,5,true)
+		for post in range(post_count+1):
+			var px := x+width*post/post_count
+			var p := Vector2(px,y)
+			if broken and post > 0 and post < post_count:
+				if post % 2 == 0:
+					draw_line(p+Vector2(-7,-5),p+Vector2(8,5),beam,4,true)
+				continue
+			draw_line(p-Vector2(0,14),p+Vector2(0,12),INK,9,true)
+			draw_line(p-Vector2(0,12),p+Vector2(0,10),beam,5,true)
+		var bar := Vector2(x+width*0.5-33,y+24)
+		draw_line(bar,bar+Vector2(66,0),INK,7,true)
+		if not broken:
+			draw_line(bar,bar+Vector2(66*hp_left,0),Color("#d0e28c") if hp_left > 0.45 else Color("#f1a257"),4,true)
+	for pad in range(FarmRules.LAUNCHER_PADS.size()):
+		var pos: Vector2 = FarmRules.LAUNCHER_PADS[pad]
+		var built := bool(game.launchers[pad])
+		var near: bool = game.player_pos.distance_squared_to(pos) <= FarmRules.LAUNCHER_REACH*FarmRules.LAUNCHER_REACH
+		var accent := Color("#ffcf8a") if near else Color("#9bbf9e")
+		draw_circle(pos,31,Color("#152f32"),true,-1,true)
+		draw_arc(pos,30,0,TAU,32,accent,3,true)
+		if built:
+			var turret_offset := sin(clock*15)*3.0 if float(game.launcher_reload[pad]) > FarmRules.LAUNCHER_RELOAD-0.13 else 0.0
+			draw_texture_rect(FIELD_LAUNCHER,Rect2(pos+Vector2(-35,-36+turret_offset),Vector2(70,70)),false)
+		else:
+			draw_line(pos-Vector2(10,0),pos+Vector2(10,0),accent,4,true)
+			draw_line(pos-Vector2(0,10),pos+Vector2(0,10),accent,4,true)
+			draw_string(ThemeDB.fallback_font,pos+Vector2(-29,57),"$%d" % FarmRules.LAUNCHER_COST,HORIZONTAL_ALIGNMENT_CENTER,58,17,accent)
+
+func _draw_field_fx(e: Dictionary) -> void:
+	var p: Vector2 = e.pos
+	var t := clampf(float(e.age)/float(e.life),0.0,1.0)
+	var tint := Color(1.0,0.75,0.42,1.0-t)
+	if e.kind == "launcher_built":
+		draw_arc(p,18+33*t,0,TAU,36,tint,3,true)
+	for i in range(5):
+		var v := Vector2.from_angle((i*TAU/5.0)-PI/5.0)
+		draw_line(p+v*12*t,p+v*(6+22*t),tint,3,true)
 
 func _draw_chevy(pos: Vector2) -> void:
 	var heading := float(game.chevy_bearing)

@@ -37,7 +37,7 @@ func test() -> void:
 		game._take_hit(15.0)
 		assert(game.hp == 100.0 and game.shield_left == 7 - i)
 	game._take_hit(15.0)
-	assert(game.hp == 85.0)
+	assert(is_equal_approx(game.hp,100.0-15.0*float(Rules.DIFFICULTY_STATS[1][2])))
 	game._next_wave()
 	assert(game.shield_left == 8 and game.spit.is_empty())
 	game.wave = 1
@@ -64,7 +64,7 @@ func test() -> void:
 	game._launch_spit(game.player_pos + Vector2(36,0),Vector2.LEFT)
 	game.invulnerable = 0.0
 	game._tick_spit(0.05)
-	assert(game.spit.is_empty() and game.shield_left == 7 and game.hp == 85.0)
+	assert(game.spit.is_empty() and game.shield_left == 7 and is_equal_approx(game.hp,100.0-15.0*float(Rules.DIFFICULTY_STATS[1][2])))
 	game.queue_free()
 
 	var main = load("res://main.tscn").instantiate()

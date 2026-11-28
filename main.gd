@@ -13,6 +13,7 @@ var hud: Label
 var health: ProgressBar
 var pause_button: Button
 var chevy_button: Button
+var launcher_button: Button
 var mode := "menu"
 var best_wave := 0
 var selected_difficulty := 1
@@ -119,6 +120,9 @@ func _ready() -> void:
 	chevy_button.add_theme_stylebox_override("disabled",_box(Color("#523724"),14))
 	chevy_button.add_theme_color_override("font_disabled_color",PAPER)
 	chevy_button.hide()
+	launcher_button = _button(ui,"BUILD BOOT LAUNCHER",Vector2(220,1188),Vector2(188,73),_build_survival_launcher,LIME)
+	launcher_button.add_theme_font_size_override("font_size",17)
+	launcher_button.hide()
 	overlay = Control.new()
 	overlay.size = Vector2(720,1280)
 	ui.add_child(overlay)
@@ -229,6 +233,7 @@ func _set_hud_visible(value: bool) -> void:
 		panel.visible = value
 	if not value:
 		chevy_button.hide()
+		launcher_button.hide()
 
 func _start() -> void:
 	credited_kills = 0
@@ -321,8 +326,21 @@ func _activate_chevy() -> void:
 	if mode == "playing":
 		game.activate_chevy()
 
+func _build_survival_launcher() -> void:
+	if mode == "playing":
+		game.build_launcher()
+		_update_launcher_button()
+
+func _update_launcher_button() -> void:
+	var actionable := mode == "playing" and bool(game.running) and not bool(game.paused) and not bool(game.awaiting_upgrade) and float(game.chevy_seconds) <= 0.0
+	launcher_button.visible = actionable and game.nearby_launcher_pad() >= 0
+	var enough := int(game.coins) >= Rules.LAUNCHER_COST
+	launcher_button.disabled = not enough
+	launcher_button.text = "BOOT LAUNCHER\nBUILD $%d" % Rules.LAUNCHER_COST if enough else "BOOT LAUNCHER\nNEED $%d MORE" % (Rules.LAUNCHER_COST-int(game.coins))
+
 func _state(data: Dictionary) -> void:
 	last_state = data
+	_update_launcher_button()
 	var chevy_left := float(data.get("chevy_seconds",0.0))
 	var chevy_armed := bool(data.get("chevy_ready",false))
 	chevy_button.visible = mode == "playing" and bool(data.get("running",false)) and not bool(data.get("paused",false)) and not bool(data.get("awaiting_upgrade",false)) and (chevy_armed or chevy_left > 0)
@@ -591,8 +609,11 @@ func _input(event: InputEvent) -> void:
 			elif mode in ["playing","town"]: _pause()
 			elif mode == "paused": _resume()
 			elif mode == "shop": _close_shop()
-		elif event.keycode == KEY_E and mode == "town":
-			_town_interact()
+		elif event.keycode == KEY_E:
+			if mode == "town":
+				_town_interact()
+			elif mode == "playing":
+				_build_survival_launcher()
 		elif event.keycode == KEY_C and mode == "playing":
 			_activate_chevy()
 	if mode not in ["playing","town"]:
@@ -640,6 +661,8 @@ func _process(delta: float) -> void:
 		game.recover_in_town(delta * (1.6 if game.player_pos.distance_to(TOWN_REST) <= 89.0 else 1.0))
 		_tick_town_target()
 		_state(game.get_state())
+	else:
+		_update_launcher_button()
 	controls_art.queue_redraw()
 
 func _draw_stick() -> void:
@@ -649,7 +672,7 @@ func _draw_stick() -> void:
 		controls_art.draw_circle(origin,75,Color(0.8,0.94,0.35,0.1))
 		controls_art.draw_arc(origin,75,0,TAU,48,Color(0.8,0.94,0.35,0.4),3,true)
 		controls_art.draw_circle(tip,28,Color(0.8,0.94,0.35,0.5))
-		if not town_button.visible:
+		if not town_button.visible and not launcher_button.visible:
 			var help_text := "DRAG TO MOVE · AUTO THROW"
 			if mode == "playing" and chevy_button.visible:
 				help_text = "DRAG TO STEER" if game.chevy_seconds > 0 else "DRAG TO MOVE"

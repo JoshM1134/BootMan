@@ -16,6 +16,16 @@ const HOUSE_CENTER := Vector2(360, 1074)
 const HOUSE_APPROACH_Y := 986.0
 const HERO_DEFENSE_START := Vector2(360, 774)
 const HOUSE_MAX_BY_MODE := [240.0, 210.0, 185.0, 160.0]
+const FENCE_Y := 849.0
+const FENCE_HOLD_Y := 822.0
+const FENCE_X := 58.0
+const FENCE_SECTION_WIDTH := 201.0
+const FENCE_HP := 70.0
+const LAUNCHER_PADS := [Vector2(151,921),Vector2(360,916),Vector2(569,921)]
+const LAUNCHER_REACH := 59.0
+const LAUNCHER_COST := 14
+const LAUNCHER_RANGE := 340.0
+const LAUNCHER_RELOAD := 1.45
 const CHEVY_COST := 22
 const CHEVY_DURATION := 10.0
 const CHEVY_SPEED := 535.0
@@ -27,10 +37,10 @@ const TOWN_REGEN_RATE := 14.0
 const DIFFICULTIES := ["EASY", "MEDIUM", "HARD", "INSANE"]
 # Columns: enemy health, speed, damage, wave size, spawn interval.
 const DIFFICULTY_STATS := [
-	[0.78, 0.86, 0.68, 0.80, 1.22],
-	[1.0, 1.0, 1.0, 1.0, 1.0],
-	[1.22, 1.14, 1.23, 1.24, 0.86],
-	[1.50, 1.28, 1.55, 1.48, 0.72],
+	[0.92, 0.96, 0.78, 1.00, 1.08],
+	[1.15, 1.09, 1.14, 1.24, 0.91],
+	[1.42, 1.23, 1.39, 1.50, 0.77],
+	[1.76, 1.40, 1.78, 1.82, 0.64],
 ]
 const SHIELD_NAMES := ["NO SHIELD", "BOOT GUARD", "IRON RING", "SOLE AEGIS"]
 const SHIELD_COUNTS := [0, 3, 4, 8]
@@ -51,6 +61,9 @@ var player_pos := Vector2(360, 640)
 var zombies: Array[Dictionary] = []
 var boots: Array[Dictionary] = []
 var effects: Array[Dictionary] = []
+var fence_health: Array[float] = [FENCE_HP,FENCE_HP,FENCE_HP]
+var launchers: Array[bool] = [false,false,false]
+var launcher_reload: Array[float] = [0.0,0.0,0.0]
 var chevy_ready := false
 var chevy_seconds := 0.0
 var chevy_steering := Vector2.UP
@@ -98,6 +111,9 @@ func start_run(wait_in_town: bool = false, setting: int = 1) -> void:
 	zombies.clear()
 	boots.clear()
 	effects.clear()
+	fence_health = [FENCE_HP,FENCE_HP,FENCE_HP]
+	launchers = [false,false,false]
+	launcher_reload = [0.0,0.0,0.0]
 	chevy_ready = false
 	chevy_seconds = 0.0
 	_chevy_trail_timer = 0.0
@@ -142,6 +158,7 @@ func get_state() -> Dictionary:
 		"house_hp": house_hp, "house_max_hp": house_max_hp,
 		"coins": coins, "upgrades": upgrades.duplicate(), "running": running,
 		"chevy_ready": chevy_ready, "chevy_cost": CHEVY_COST, "chevy_seconds": chevy_seconds,
+		"fence_health": fence_health.duplicate(), "launchers": launchers.duplicate(),
 		"paused": paused, "awaiting_upgrade": awaiting_upgrade,
 		"difficulty": difficulty, "difficulty_name": DIFFICULTIES[difficulty],
 		"shield_level": shield_level, "shield_left": shield_left, "shield_max": SHIELD_COUNTS[shield_level],
@@ -190,6 +207,68 @@ func choose_upgrade(id: String) -> bool:
 	coins -= cost
 	upgrades[id] += 1
 	state_changed.emit(get_state())
+	return true
+
+func nearby_launcher_pad() -> int:
+	var closest := LAUNCHER_REACH*LAUNCHER_REACH
+	var best := -1
+	for index in range(LAUNCHER_PADS.size()):
+		var distance := player_pos.distance_squared_to(LAUNCHER_PADS[index])
+		if not launchers[index] and distance <= closest:
+			best = index
+			closest = distance
+	return best
+
+func build_launcher() -> bool:
+	if not running or paused or awaiting_upgrade or chevy_seconds > 0 or coins < LAUNCHER_COST:
+		return false
+	var pad := nearby_launcher_pad()
+	if pad < 0:
+		return false
+	coins -= LAUNCHER_COST
+	launchers[pad] = true
+	launcher_reload[pad] = 0.0
+	_add_effect("launcher_built",LAUNCHER_PADS[pad],0,0.48)
+	state_changed.emit(get_state())
+	return true
+
+func _fire_launchers(dt: float) -> void:
+	for pad in range(launchers.size()):
+		if not launchers[pad]:
+			continue
+		launcher_reload[pad] = maxf(0.0,launcher_reload[pad]-dt)
+		if launcher_reload[pad] > 0.0:
+			continue
+		var pos: Vector2 = LAUNCHER_PADS[pad]
+		var target := {}
+		var best := LAUNCHER_RANGE*LAUNCHER_RANGE
+		for zombie in zombies:
+			var distance := pos.distance_squared_to(zombie.pos)
+			if float(zombie.hp) > 0.0 and distance < best:
+				target = zombie
+				best = distance
+		if target.is_empty():
+			continue
+		var heading: Vector2 = (Vector2(target.pos)-pos).normalized()
+		if heading == Vector2.ZERO:
+			heading = Vector2.UP
+		boots.append({"pos":pos+heading*23,"vel":heading*660.0,"damage":37.0,"tier":0,"radius":14.0,"rotation":heading.angle(),"life":0.9,"pierce":0,"hit_ids":[]})
+		_add_effect("throw",pos,0,0.25,pos+heading*23)
+		launcher_reload[pad] = LAUNCHER_RELOAD
+
+func _held_by_fence(zombie: Dictionary, current: Vector2, upcoming: Vector2, dt: float) -> bool:
+	if current.y > FENCE_HOLD_Y+0.5 or upcoming.y < FENCE_HOLD_Y:
+		return false
+	var sec := clampi(floori((upcoming.x-FENCE_X)/FENCE_SECTION_WIDTH),0,fence_health.size()-1)
+	if fence_health[sec] <= 0.0:
+		return false
+	zombie.pos = Vector2(upcoming.x,FENCE_HOLD_Y)
+	zombie.fence_wait = float(zombie.get("fence_wait",0.38))-dt
+	if float(zombie.fence_wait) <= 0.0:
+		var damage := float(ZOMBIE_KINDS.get(zombie.kind,ZOMBIE_KINDS.walker)[3])*float(DIFFICULTY_STATS[difficulty][2])*0.72
+		fence_health[sec] = maxf(0.0,fence_health[sec]-damage)
+		zombie.fence_wait = 0.95
+		_add_effect("fence_hit",Vector2(upcoming.x,FENCE_Y),0,0.25)
 	return true
 
 func activate_chevy() -> bool:
@@ -264,6 +343,7 @@ func _next_wave() -> void:
 	spit.clear()
 	_spawn_timer = 0.4
 	_throw_timer = 0.0
+	launcher_reload = [0.0,0.0,0.0]
 	boots.clear()
 	effects.clear()
 	hero_throw_timer = 0.0
@@ -299,6 +379,7 @@ func _process(delta: float) -> void:
 	if not driving and _throw_timer <= 0 and not zombies.is_empty():
 		_throw_boot()
 		_throw_timer = maxf(0.12, 0.62 * pow(0.83, int(upgrades.rate)))
+	_fire_launchers(dt)
 	for zombie in zombies:
 		if float(zombie.get("burn", 0.0)) > 0.0:
 			var burn_step := minf(dt, float(zombie.burn))
@@ -324,7 +405,9 @@ func _process(delta: float) -> void:
 				if _end_if_dead():
 					return
 		else:
-			zombie.pos = here.move_toward(destination, float(zombie.speed) * dt)
+			var upcoming := here.move_toward(destination,float(zombie.speed)*dt)
+			if not _held_by_fence(zombie,here,upcoming,dt):
+				zombie.pos = upcoming
 			zombie.house_wait = maxf(float(zombie.get("house_wait", 0.42)), 0.23)
 		zombie.at_house = at_house
 		zombie.hit_flash = maxf(0.0, float(zombie.hit_flash) - dt)

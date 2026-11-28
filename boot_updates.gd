@@ -1,7 +1,7 @@
 extends Node
 ## A single Android startup check. Gameplay and saved data never depend on it.
 
-const LOCAL_TAG := "v0.7.0"
+const LOCAL_TAG := "v0.8.0"
 const REPO := "JoshM1134/BootMan"
 const API_URL := "https://api.github.com/repos/" + REPO + "/releases?per_page=100"
 const RELEASE_ROOT := "https://github.com/" + REPO + "/releases/tag/"
