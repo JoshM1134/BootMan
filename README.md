@@ -1,6 +1,6 @@
 # Boot Man
 
-An original Android-first, offline wave-survival game built with Godot 4.6.3. This repository contains the 2D v0.6 playtest source.
+An original Android-first, offline wave-survival game built with Godot 4.6.3. This repository contains the 2D v0.7 playtest source.
 Defend an old farmhouse with flying boots, collect KO coins, and buy better footwear between waves.
 
 ## Play from source
@@ -14,6 +14,7 @@ On Linux with `godot` on PATH, run `./run-linux.sh`.
 - Start in Depot Town and return there between waves. Walk up to the Boot Shop or the Next Wave gate and use the action button (E on desktop). Town also has a faster-healing rest area.
 - Buy Steel Toe → Spiked Toe → Fire Boot → Lightning Boot. Steel is standard, spikes pierce, fire splashes and burns, and lightning chains to nearby zombies. The bought tier equips immediately for this run. You can still stack separate impact, throw rate, and speed upgrades at the shop.
 - At the shop, buy the 3-boot Boot Guard, then upgrade to the 4-boot Iron Ring and the 8-boot Sole Aegis. One orbiting boot blocks one hit; the ring refills at the start of the next wave.
+- Pay $22 at the Boot Shop to arm one Chevy Ultimate. In Survival, tap Call Chevy (C on desktop) to drive the square-body for ten seconds. Steer as usual or release the controls and the truck automatically pursues zombies. Any zombie caught by the truck is knocked out, and the driver takes no damage during the run.
 - Runners close fast, Tanks take more hits, and Spitters launch dodgeable acid.
 - The health bar shows current HP. Health regenerates after 3.6 seconds without taking damage in a wave, and faster in town.
 - The battle arenas rotate every three waves: Loading Yard, Cold Storage, Rooftop Relay, Power Substation.
@@ -27,7 +28,7 @@ Protect the square-body Chevy for ten waves. Scrap is earned by stopping zombies
 
 ## Android build status
 The project is configured for portrait touchscreen Android, using Godot's Compatibility renderer.
-The v0.6 debug APK uses package `ca.assethub.bootman` and version code 6. Use the same local debug signer as v0.1 to update it in place and retain local progress. The debug APK is for playtesting, not a store release.
+The v0.7 debug APK uses package `ca.assethub.bootman` and version code 7. Use the same local debug signer as v0.1 to update it in place and retain local progress. The debug APK is for playtesting, not a store release.
 
 To export with Godot 4.6.3:
 1. Use the official matching 4.6.3 export templates and configure the Android and Java SDKs in Editor Settings → Export → Android.
@@ -48,6 +49,7 @@ godot --headless --path . --script res://tests/td_rules_test.gd
 godot --headless --path . --script res://tests/td_test.gd
 godot --headless --path . --script res://tests/farm_test.gd
 godot --headless --path . --script res://tests/update_test.gd
+godot --headless --path . --script res://tests/chevy_test.gd
 ```
 In a restricted container, point XDG_DATA_HOME/XDG_CACHE_HOME/XDG_CONFIG_HOME at writable directories before running.
 

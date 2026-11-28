@@ -16,6 +16,10 @@ const HOUSE_CENTER := Vector2(360, 1074)
 const HOUSE_APPROACH_Y := 986.0
 const HERO_DEFENSE_START := Vector2(360, 774)
 const HOUSE_MAX_BY_MODE := [240.0, 210.0, 185.0, 160.0]
+const CHEVY_COST := 22
+const CHEVY_DURATION := 10.0
+const CHEVY_SPEED := 535.0
+const CHEVY_HIT_RADIUS := 43.0
 const BURN_DURATION := 1.45
 const REGEN_DELAY := 3.6
 const REGEN_RATE := 4.5
@@ -47,6 +51,11 @@ var player_pos := Vector2(360, 640)
 var zombies: Array[Dictionary] = []
 var boots: Array[Dictionary] = []
 var effects: Array[Dictionary] = []
+var chevy_ready := false
+var chevy_seconds := 0.0
+var chevy_steering := Vector2.UP
+var chevy_bearing := -PI/2.0
+var _chevy_trail_timer := 0.0
 var boot_tier := 0
 var map_index := 0
 var hero_throw_timer := 0.0
@@ -89,6 +98,9 @@ func start_run(wait_in_town: bool = false, setting: int = 1) -> void:
 	zombies.clear()
 	boots.clear()
 	effects.clear()
+	chevy_ready = false
+	chevy_seconds = 0.0
+	_chevy_trail_timer = 0.0
 	boot_tier = 0
 	map_index = 0
 	hero_throw_timer = 0.0
@@ -129,6 +141,7 @@ func get_state() -> Dictionary:
 	return {"hp": hp, "max_hp": max_hp, "wave": wave, "kills": kills,
 		"house_hp": house_hp, "house_max_hp": house_max_hp,
 		"coins": coins, "upgrades": upgrades.duplicate(), "running": running,
+		"chevy_ready": chevy_ready, "chevy_cost": CHEVY_COST, "chevy_seconds": chevy_seconds,
 		"paused": paused, "awaiting_upgrade": awaiting_upgrade,
 		"difficulty": difficulty, "difficulty_name": DIFFICULTIES[difficulty],
 		"shield_level": shield_level, "shield_left": shield_left, "shield_max": SHIELD_COUNTS[shield_level],
@@ -143,6 +156,13 @@ func choose_upgrade(id: String) -> bool:
 		return false
 	if id == "continue":
 		_next_wave()
+		return true
+	if id == "chevy":
+		if chevy_ready or coins < CHEVY_COST:
+			return false
+		coins -= CHEVY_COST
+		chevy_ready = true
+		state_changed.emit(get_state())
 		return true
 	if id == "shield":
 		if shield_level >= SHIELD_COUNTS.size() - 1 or coins < SHIELD_COSTS[shield_level + 1]:
@@ -171,6 +191,64 @@ func choose_upgrade(id: String) -> bool:
 	upgrades[id] += 1
 	state_changed.emit(get_state())
 	return true
+
+func activate_chevy() -> bool:
+	if not running or paused or awaiting_upgrade or not chevy_ready or chevy_seconds > 0:
+		return false
+	chevy_ready = false
+	chevy_seconds = CHEVY_DURATION
+	chevy_steering = move_input.normalized() if move_input.length_squared() > 0.04 else Vector2.UP
+	chevy_bearing = chevy_steering.angle()
+	_chevy_trail_timer = 0.0
+	hero_throw_timer = 0.0
+	_add_effect("chevy_dust", player_pos, 0, 0.45)
+	state_changed.emit(get_state())
+	return true
+
+func _chevy_direction() -> Vector2:
+	if move_input.length_squared() > 0.035:
+		return move_input.normalized()
+	# Automatic driving rounds up stragglers. Normal movement overrides it.
+	var closest := INF
+	var target := Vector2(360+sin(time*1.5)*235,ARENA.position.y+90)
+	for zombie in zombies:
+		var distance := player_pos.distance_squared_to(zombie.pos)
+		if float(zombie.hp) > 0.0 and distance < closest:
+			target = zombie.pos
+			closest = distance
+	var heading := target - player_pos
+	return heading.normalized() if heading.length_squared() > 15.0*15.0 else chevy_steering
+
+func _drive_chevy(dt: float) -> void:
+	var before := player_pos
+	chevy_steering = _chevy_direction()
+	chevy_bearing = lerp_angle(chevy_bearing,chevy_steering.angle(),minf(1.0,dt*13.0))
+	player_pos += chevy_steering * CHEVY_SPEED * dt
+	_clamp_hero()
+	invulnerable = maxf(invulnerable,0.10)
+	var nose := chevy_steering*20.0
+	for zombie in zombies:
+		if float(zombie.hp) <= 0:
+			continue
+		var p: Vector2 = zombie.pos
+		var near := Geometry2D.get_closest_point_to_segment(p,before-nose*0.7,player_pos+nose)
+		var radius := CHEVY_HIT_RADIUS + float(zombie.radius)*0.7
+		if p.distance_squared_to(near) <= radius*radius:
+			zombie.hp = 0.0
+			_add_effect("chevy_impact", p, 0, 0.38, chevy_steering)
+	_chevy_trail_timer -= dt
+	if _chevy_trail_timer <= 0.0 and player_pos.distance_squared_to(before) > 2.0:
+		var side := chevy_steering.orthogonal()*17.0
+		_add_effect("chevy_dust", before-nose+side, 0, 0.45)
+		_add_effect("chevy_dust", before-nose-side, 0, 0.40)
+		_chevy_trail_timer = 0.07
+
+func _clamp_hero() -> void:
+	player_pos.x = clampf(player_pos.x, ARENA.position.x + 22, ARENA.end.x - 22)
+	player_pos.y = clampf(player_pos.y, ARENA.position.y + 22, ARENA.end.y - 22)
+	# Central farmhouse footprint stays closed to both the hero and horde.
+	if absf(player_pos.x-HOUSE_CENTER.x) < 145.0 and player_pos.y > HOUSE_APPROACH_Y+1.0:
+		player_pos.y = HOUSE_APPROACH_Y+1.0
 
 func _next_wave() -> void:
 	wave += 1
@@ -206,19 +284,19 @@ func _process(delta: float) -> void:
 		if float(effects[i].age) >= float(effects[i].life):
 			effects.remove_at(i)
 	invulnerable = maxf(0, invulnerable - dt)
-	player_pos += move_input * (215.0 + int(upgrades.speed) * 28.0) * dt
-	player_pos.x = clampf(player_pos.x, ARENA.position.x + 22, ARENA.end.x - 22)
-	player_pos.y = clampf(player_pos.y, ARENA.position.y + 22, ARENA.end.y - 22)
-	# Central farmhouse footprint stays closed to both the hero and horde.
-	if absf(player_pos.x - HOUSE_CENTER.x) < 145.0 and player_pos.y > HOUSE_APPROACH_Y + 1.0:
-		player_pos.y = HOUSE_APPROACH_Y + 1.0
+	var driving := chevy_seconds > 0.0
+	if driving:
+		_drive_chevy(dt)
+	else:
+		player_pos += move_input * (215.0 + int(upgrades.speed) * 28.0) * dt
+		_clamp_hero()
 	_spawn_timer -= dt
 	if wave_remaining > 0 and _spawn_timer <= 0:
 		_spawn_zombie()
 		wave_remaining -= 1
 		_spawn_timer = maxf(0.22, 0.85 - wave * 0.045) * float(DIFFICULTY_STATS[difficulty][4])
 	_throw_timer -= dt
-	if _throw_timer <= 0 and not zombies.is_empty():
+	if not driving and _throw_timer <= 0 and not zombies.is_empty():
 		_throw_boot()
 		_throw_timer = maxf(0.12, 0.62 * pow(0.83, int(upgrades.rate)))
 	for zombie in zombies:
@@ -290,7 +368,13 @@ func _process(delta: float) -> void:
 			coins += int(ZOMBIE_KINDS.get(zombies[index].kind, ZOMBIE_KINDS.walker)[4])
 			kills += 1
 			zombies.remove_at(index)
-	if wave_remaining == 0 and zombies.is_empty():
+	if driving:
+		chevy_seconds = maxf(0.0,chevy_seconds-dt)
+		if chevy_seconds < 0.00001:
+			chevy_seconds = 0.0
+			_add_effect("chevy_dust", player_pos, 0, 0.46)
+			_notify_timer = 0.0
+	if wave_remaining == 0 and zombies.is_empty() and chevy_seconds <= 0.0:
 		awaiting_upgrade = true
 		spit.clear()
 		state_changed.emit(get_state())
@@ -331,6 +415,7 @@ func _end_if_dead() -> bool:
 	if hp > 0.0 and house_hp > 0.0:
 		return false
 	running = false
+	chevy_seconds = 0.0
 	state_changed.emit(get_state())
 	run_ended.emit()
 	return true

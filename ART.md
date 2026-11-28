@@ -15,3 +15,6 @@ Original Astra-authored SVGs in `assets/td/`: two yard backgrounds, pickup, gara
 
 ## Farmhouse Defense
 Astra supplied four new survivor-mode enemy models plus two condition states for the old farmhouse, under `assets/farm/`.
+
+## Boot Shop
+Astra redesigned the mobile shop with new garage-sign art in `assets/shop/` and hero cards for the Chevy Ultimate, boot tiers, shield tiers and training. Chevy uses the original square-body truck sprite with new driving effects.

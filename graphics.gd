@@ -27,6 +27,7 @@ const SHIELD_BOOTS := [
 ]
 const SHIELD_COLORS := [Color("#c7ec9c"), Color("#8edbff"), Color("#f9d374")]
 const BootArt := preload("res://boot_art.gd")
+const CHEVY := preload("res://assets/td/truck.svg")
 const TD_GARAGE := preload("res://assets/td/garage.svg")
 const MapArt := preload("res://map_art.gd")
 const FarmRules := preload("res://gameplay.gd")
@@ -65,8 +66,11 @@ func _draw() -> void:
 	entities.sort_custom(func(a, b): return a.p.y < b.p.y)
 	for e in entities:
 		if e.get("hero", false):
-			_hero(e.p, game.move_input)
-			_shield(e.p)
+			if float(game.chevy_seconds) > 0:
+				_draw_chevy(e.p)
+			else:
+				_hero(e.p,game.move_input)
+				_shield(e.p)
 		else:
 			_zombie(e.p, e.z)
 	for shot in game.spit:
@@ -77,7 +81,35 @@ func _draw() -> void:
 	for b in game.boots:
 		BootArt.draw_flight(self,b,clock)
 	for effect in game.effects:
-		BootArt.draw_fx(self,effect,clock)
+		if String(effect.kind).begins_with("chevy_"):
+			_draw_chevy_fx(effect)
+		else:
+			BootArt.draw_fx(self,effect,clock)
+
+func _draw_chevy(pos: Vector2) -> void:
+	var heading := float(game.chevy_bearing)
+	draw_set_transform(pos,heading-PI)
+	draw_style_box(_box(Color(0,0,0,0.45),18), Rect2(-67,-23,132,61))
+	draw_colored_polygon(PackedVector2Array([Vector2(-52,-19),Vector2(-105,-31),Vector2(-105,1),Vector2(-52,-6)]),Color(1,0.8,0.3,0.21))
+	draw_colored_polygon(PackedVector2Array([Vector2(-52,7),Vector2(-105,1),Vector2(-105,33),Vector2(-52,19)]),Color(1,0.8,0.3,0.21))
+	draw_texture_rect(CHEVY,Rect2(-66,-36,132,72),false)
+	draw_set_transform(Vector2.ZERO)
+	var fraction := clampf(float(game.chevy_seconds)/10.0,0.0,1.0)
+	draw_line(pos+Vector2(-32,-63),pos+Vector2(32,-63),INK,8,true)
+	draw_line(pos+Vector2(-32,-63),pos+Vector2(-32+64*fraction,-63),Color("#ffbf60"),5,true)
+
+func _draw_chevy_fx(e: Dictionary) -> void:
+	var progress := clampf(float(e.age)/float(e.life),0.0,1.0)
+	var p: Vector2 = e.pos
+	if e.kind == "chevy_dust":
+		draw_circle(p+Vector2(0,-progress*10),6+progress*19,Color(0.85,0.67,0.43,(1.0-progress)*0.32),true,-1,true)
+		return
+	var direction: Vector2 = e.end
+	draw_arc(p,12+progress*40,0,TAU,28,Color(1.0,0.77,0.36,1.0-progress),2.8,true)
+	for i in range(6):
+		var spread := direction.rotated(0.69*i-1.7)
+		var ray := p+spread*(progress*52.0+10.0)
+		draw_line(ray,ray+spread*11,Color(1.0,0.76,0.41,1.0-progress),3.1,true)
 
 func _poly(points: Array, color: Color) -> void:
 	draw_colored_polygon(PackedVector2Array(points), color)

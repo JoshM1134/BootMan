@@ -12,6 +12,7 @@ var overlay: Control
 var hud: Label
 var health: ProgressBar
 var pause_button: Button
+var chevy_button: Button
 var mode := "menu"
 var best_wave := 0
 var selected_difficulty := 1
@@ -113,6 +114,11 @@ func _ready() -> void:
 	town_button = _button(ui, "", Vector2(217, 1148), Vector2(462, 78), _town_interact, SHOP_ORANGE)
 	town_button.hide()
 	pause_button = _button(ui, "Ⅱ", Vector2(595, 28), Vector2(90, 80), _pause, LIME)
+	chevy_button = _button(ui,"CHEVY ULTIMATE",Vector2(423,1188),Vector2(275,73),_activate_chevy,ORANGE)
+	chevy_button.add_theme_font_size_override("font_size",23)
+	chevy_button.add_theme_stylebox_override("disabled",_box(Color("#523724"),14))
+	chevy_button.add_theme_color_override("font_disabled_color",PAPER)
+	chevy_button.hide()
 	overlay = Control.new()
 	overlay.size = Vector2(720,1280)
 	ui.add_child(overlay)
@@ -221,6 +227,8 @@ func _help() -> void:
 func _set_hud_visible(value: bool) -> void:
 	for panel in [hud_back, hud, map_info, health, health_text, house_health, house_health_text]:
 		panel.visible = value
+	if not value:
+		chevy_button.hide()
 
 func _start() -> void:
 	credited_kills = 0
@@ -309,8 +317,17 @@ func _depart_town() -> void:
 	pause_button.visible = true
 	_state(game.get_state())
 
+func _activate_chevy() -> void:
+	if mode == "playing":
+		game.activate_chevy()
+
 func _state(data: Dictionary) -> void:
 	last_state = data
+	var chevy_left := float(data.get("chevy_seconds",0.0))
+	var chevy_armed := bool(data.get("chevy_ready",false))
+	chevy_button.visible = mode == "playing" and bool(data.get("running",false)) and not bool(data.get("paused",false)) and not bool(data.get("awaiting_upgrade",false)) and (chevy_armed or chevy_left > 0)
+	chevy_button.disabled = chevy_left > 0
+	chevy_button.text = "CHEVY  •  %ds" % ceili(chevy_left) if chevy_left > 0 else "CALL CHEVY  •  10s"
 	var town := mode == "town" or mode == "shop" or (mode == "paused" and pause_return == "town")
 	art.town = town
 	hud.text = "DEPOT TOWN   •   $%d" % data.get("coins",0) if town else "WAVE %02d   •   %d KOs   •   $%d" % [data.get("wave",1),data.get("kills",0),data.get("coins",0)]
@@ -357,6 +374,10 @@ func _resume() -> void:
 	game.pause_run(false)
 	_tick_town_target()
 
+var shop_chevy: Button
+var shop_equipped: Label
+var shop_card_parts: Dictionary = {}
+
 func _shop() -> void:
 	mode = "shop"
 	town_button.hide()
@@ -364,81 +385,99 @@ func _shop() -> void:
 	var data: Dictionary = game.get_state()
 	_clear_overlay()
 	overlay.visible = true
-	pause_button.visible = false
+	pause_button.hide()
 	var dim := ColorRect.new()
-	dim.color = Color(0.025, 0.06, 0.065, 0.88)
+	dim.color = Color("0e191cfa")
 	dim.size = Vector2(720, 1280)
 	overlay.add_child(dim)
-	var card := Panel.new()
-	card.position = Vector2(38, 172)
-	card.size = Vector2(644, 1010)
-	var ticket := _box(SHOP_SPRUCE, 8)
-	ticket.border_color = SHOP_MINT
-	ticket.shadow_color = Color(0, 0, 0, 0.5)
-	ticket.shadow_size = 12
-	card.add_theme_stylebox_override("panel", ticket)
-	overlay.add_child(card)
-	_shop_rule(Vector2(40, 172), 640, 8, SHOP_ORANGE)
-	_label(overlay, "DEAD LETTER DEPOT  /  SUPPLY COUNTER", Vector2(67, 201), Vector2(590, 40), 20, SHOP_MINT)
-	_label(overlay, "THE BOOT SHOP", Vector2(65, 242), Vector2(590, 105), 54, SHOP_CREAM)
-	_shop_rule(Vector2(67, 341), 586, 2, SHOP_MINT.darkened(0.48))
-	var sub := _label(overlay, "REARM  /  BUY MULTIPLE UPGRADES PER VISIT", Vector2(67, 353), Vector2(586, 38), 19, SHOP_MINT)
-	sub.clip_text = true
-	shop_wallet = _label(overlay, "", Vector2(67, 394), Vector2(580, 50), 30, SHOP_ORANGE)
-	shop_tier = _button(overlay, "", Vector2(67, 460), Vector2(586, 106), _upgrade.bind("boot"), SHOP_ORANGE)
-	shop_tier.add_theme_font_size_override("font_size", 23)
-	shop_tier.add_theme_color_override("font_disabled_color", Color("afc3bc"))
-	_shop_button_style(shop_tier, SHOP_ORANGE)
-	shop_boot_icon = TextureRect.new()
-	shop_boot_icon.position = Vector2(77,469)
-	shop_boot_icon.size = Vector2(101,84)
-	shop_boot_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	shop_boot_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	shop_boot_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	overlay.add_child(shop_boot_icon)
-	shop_tier.add_theme_constant_override("outline_size", 0)
-	shop_tier.add_theme_stylebox_override("normal", _shop_tier_box(SHOP_ORANGE))
-	shop_tier.add_theme_stylebox_override("hover", _shop_tier_box(SHOP_ORANGE.lightened(0.12)))
-	shop_tier.add_theme_stylebox_override("pressed", _shop_tier_box(SHOP_ORANGE.darkened(0.15)))
-	shop_tier.add_theme_stylebox_override("disabled", _shop_tier_box(Color("1c3533")))
-	shop_shield = _button(overlay, "", Vector2(67, 579), Vector2(586, 83), _upgrade.bind("shield"), SHOP_MINT)
-	shop_shield.add_theme_font_size_override("font_size", 22)
-	shop_shield.add_theme_color_override("font_disabled_color", Color("afc3bc"))
-	_shop_button_style(shop_shield, SHOP_MINT)
+	_shop_icon(preload("res://assets/shop/garage_strip.svg"), Vector2(38, 106), Vector2(644, 168))
+	_label(overlay, "DEAD LETTER DEPOT", Vector2(66, 152), Vector2(400, 35), 22, SHOP_MINT)
+	_label(overlay, "BOOT SHOP", Vector2(62, 187), Vector2(420, 69), 57, SHOP_CREAM)
+	var wallet_plate := Panel.new()
+	wallet_plate.position = Vector2(489, 152)
+	wallet_plate.size = Vector2(160, 91)
+	wallet_plate.add_theme_stylebox_override("panel", _box(Color("111e21"), 11))
+	wallet_plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	overlay.add_child(wallet_plate)
+	_label(overlay, "CASH", Vector2(506, 160), Vector2(126, 24), 18, SHOP_MINT).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	shop_wallet = _label(overlay, "", Vector2(502, 184), Vector2(134, 48), 39, SHOP_ORANGE)
+	shop_wallet.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	shop_equipped = _label(overlay, "", Vector2(56, 286), Vector2(608, 36), 22, SHOP_MINT)
+	shop_equipped.clip_text = true
+	shop_card_parts.clear()
+	shop_chevy = _shop_card("chevy", 336, Color("e89048"), preload("res://assets/td/truck.svg"))
+	shop_tier = _shop_card("boot", 456, SHOP_ORANGE, BootArt.ICONS[0])
+	shop_boot_icon = shop_card_parts.boot[3]
+	shop_shield = _shop_card("shield", 576, SHOP_MINT, preload("res://assets/shields/shield_basic.svg"))
+	_label(overlay, "TRAINING  /  PER UPGRADE", Vector2(56, 702), Vector2(608, 31), 21, SHOP_MINT)
 	shop_choices.clear()
 	for i in range(SHOP_IDS.size()):
 		var id: String = SHOP_IDS[i]
-		var button := _button(overlay, "", Vector2(67, 673 + i * 81), Vector2(586, 74), _upgrade.bind(id), SHOP_CREAM)
-		button.add_theme_font_size_override("font_size", 23)
-		button.add_theme_color_override("font_disabled_color", Color("afc3bc"))
-		_shop_button_style(button, SHOP_CREAM)
+		var button := _button(overlay, "", Vector2(42 + 214 * i, 744), Vector2(208, 138), _upgrade.bind(id), SHOP_CREAM)
+		button.add_theme_font_size_override("font_size", 21)
+		button.clip_text = true
+		_shop_button_style(button, Color("31534d"), true)
 		shop_choices[id] = button
-	shop_note = _label(overlay, "", Vector2(67, 918), Vector2(580, 42), 21, SHOP_MINT)
-	shop_next = _button(overlay, "BACK TO TOWN", Vector2(67, 1002), Vector2(586, 82), _close_shop, SHOP_CREAM)
+	shop_note = _label(overlay, "", Vector2(54, 910), Vector2(612, 43), 24, SHOP_MINT)
+	shop_note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	shop_note.clip_text = true
+	shop_next = _button(overlay, "BACK TO TOWN", Vector2(42, 969), Vector2(636, 94), _close_shop, SHOP_CREAM)
+	shop_next.add_theme_font_size_override("font_size", 33)
 	_shop_button_style(shop_next, SHOP_CREAM)
 	_refresh_shop(data)
 
-func _shop_rule(pos: Vector2, width: float, height: float, color: Color) -> void:
-	var rule := ColorRect.new()
-	rule.position = pos
-	rule.size = Vector2(width, height)
-	rule.color = color
-	rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	overlay.add_child(rule)
+func _shop_icon(texture: Texture2D, pos: Vector2, dimensions: Vector2) -> TextureRect:
+	var icon := TextureRect.new()
+	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	icon.texture = texture
+	icon.position = pos
+	icon.size = dimensions
+	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	overlay.add_child(icon)
+	return icon
 
-func _shop_button_style(button: Button, color: Color) -> void:
-	var states := {"normal": color, "hover": color.lightened(0.15), "pressed": color.darkened(0.12), "disabled": Color("1c3533")}
-	for name in states:
-		var style := _box(states[name], 7)
-		style.border_color = SHOP_MINT.darkened(0.35)
-		button.add_theme_stylebox_override(name, style)
+func _shop_card(id: String, y: float, accent: Color, texture: Texture2D) -> Button:
+	var button := _button(overlay, "", Vector2(42, y), Vector2(636, 104), _upgrade.bind(id), accent)
+	var surface := Color("493323") if id == "chevy" else Color("263f3c")
+	_shop_button_style(button, surface, true, accent)
+	var icon := _shop_icon(texture, Vector2(57, y + 13), Vector2(104, 78))
+	var title := _label(overlay, "", Vector2(174, y + 14), Vector2(346, 39), 30, SHOP_CREAM)
+	title.clip_text = true
+	var description := _label(overlay, "", Vector2(174, y + 57), Vector2(482, 34), 23, Color("c6d8c9"))
+	description.clip_text = true
+	var price_box := Panel.new()
+	price_box.position = Vector2(534, y + 15)
+	price_box.size = Vector2(126, 37)
+	price_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	price_box.add_theme_stylebox_override("panel", _box(Color("142023"), 9))
+	overlay.add_child(price_box)
+	var price := _label(overlay, "", Vector2(534, y + 16), Vector2(126, 34), 21, accent)
+	price.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	shop_card_parts[id] = [title, description, price, icon]
+	return button
 
-func _shop_tier_box(color: Color) -> StyleBoxFlat:
-	var style := _box(color,7)
-	style.border_color = SHOP_MINT.darkened(0.35)
-	style.content_margin_left = 115
-	style.content_margin_right = 12
-	return style
+func _shop_button_style(button: Button, color: Color, dark: bool = false, accent: Color = SHOP_MINT) -> void:
+	var states := {"normal": color, "hover": color.lightened(0.14), "pressed": color.darkened(0.18), "disabled": Color("222e31")}
+	for key in states:
+		var style := _box(states[key], 12)
+		style.border_color = accent.darkened(0.1) if key != "disabled" else Color("46554f")
+		style.border_width_bottom = 5
+		button.add_theme_stylebox_override(key, style)
+	if dark:
+		for key in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+			button.add_theme_color_override(key, SHOP_CREAM)
+	button.add_theme_color_override("font_disabled_color", Color("adbdaf"))
+
+func _shop_item(id: String, title: String, detail: String, action: String, disabled: bool) -> void:
+	var parts: Array = shop_card_parts[id]
+	parts[0].text = title
+	parts[1].text = detail
+	parts[2].text = action
+	parts[2].modulate = Color("cfdfd1") if disabled else Color.WHITE
+	var button: Button = shop_chevy if id == "chevy" else (shop_tier if id == "boot" else shop_shield)
+	button.tooltip_text = "%s: %s (%s)" % [title, detail, action]
+	button.disabled = disabled
 
 func _refresh_shop(data: Dictionary, purchase: String = "") -> void:
 	var wallet: int = data.get("coins", 0)
@@ -448,38 +487,39 @@ func _refresh_shop(data: Dictionary, purchase: String = "") -> void:
 	var tier: int = data.get("boot_tier", 0)
 	var next_tier := mini(tier + 1, Rules.TIER_NAMES.size() - 1)
 	var boot_cost: int = data.get("next_boot_cost", 0)
-	shop_boot_icon.texture = BootArt.ICONS[next_tier]
-	shop_tier.text = "%s%s\n%s" % [Rules.TIER_NAMES[next_tier], "   /   BUY  $%d" % boot_cost if boot_cost > 0 else "   /   FULLY UPGRADED", Rules.TIER_EFFECT[next_tier]]
-	shop_tier.disabled = boot_cost <= 0 or wallet < boot_cost
 	var shield: int = data.get("shield_level", 0)
 	var next_shield := mini(shield + 1, Rules.SHIELD_COUNTS.size() - 1)
 	var shield_price: int = Rules.SHIELD_COSTS[next_shield]
 	var shield_maxed := next_shield == shield
-	shop_shield.text = "%s  ·  %d BOOTS  /  %s\nBlocks one hit per boot; refills each wave" % [Rules.SHIELD_NAMES[next_shield], Rules.SHIELD_COUNTS[next_shield], "MAX LEVEL" if shield_maxed else "BUY  $%d" % shield_price]
-	shop_shield.disabled = shield_maxed or wallet < shield_price
-	var can_buy := not shop_tier.disabled or not shop_shield.disabled
-	shop_wallet.text = "$%d   /   %s EQUIPPED" % [wallet, Rules.TIER_NAMES[tier]]
+	var chevy_cost: int = data.get("chevy_cost", 22)
+	var chevy_ready: bool = data.get("chevy_ready", false)
+	var seconds: float = Rules.CHEVY_DURATION
+	shop_wallet.text = "$%d" % wallet
+	shop_equipped.text = "EQUIPPED: %s  /  %d SHIELD BOOTS" % [Rules.TIER_NAMES[tier], Rules.SHIELD_COUNTS[shield]]
+	shop_boot_icon.texture = BootArt.ICONS[next_tier]
+	var shields := [preload("res://assets/shields/shield_basic.svg"), preload("res://assets/shields/shield_reinforced.svg"), preload("res://assets/shields/shield_aegis.svg")]
+	shop_card_parts.shield[3].texture = shields[clampi(next_shield - 1, 0, shields.size() - 1)]
+	_shop_item("chevy", "CHEVY ULTIMATE", "%d sec mowing down zombies · 1 charge" % int(seconds), "READY" if chevy_ready else "BUY $%d" % chevy_cost, chevy_ready or wallet < chevy_cost)
+	_shop_item("boot", Rules.TIER_NAMES[next_tier], Rules.TIER_EFFECT[next_tier], "MAX" if boot_cost <= 0 else "BUY $%d" % boot_cost, boot_cost <= 0 or wallet < boot_cost)
+	_shop_item("shield", Rules.SHIELD_NAMES[next_shield], "Blocks %d hits · refills each wave" % Rules.SHIELD_COUNTS[next_shield], "MAX" if shield_maxed else "BUY $%d" % shield_price, shield_maxed or wallet < shield_price)
+	var training := {"damage": ["IMPACT", "+17 damage"], "rate": ["QUICK LACES", "17% less delay"], "speed": ["TRACK SOLES", "+28 move speed"]}
 	for id in SHOP_IDS:
 		var button: Button = shop_choices[id]
 		var level: int = levels.get(id, 0)
 		var price: int = prices.get(id, 8)
 		var capped: bool = caps.has(id) and level >= int(caps[id])
-		button.text = "%s  ·  %s\nLV %d   /   %s" % [SHOP_NAMES[id], SHOP_EFFECTS[id], level, "MAX LEVEL" if capped else "BUY  $%d" % price]
+		button.text = "%s\n%s\nLV %d  ·  %s" % [training[id][0], training[id][1], level, "MAX" if capped else "BUY $%d" % price]
 		button.disabled = capped or wallet < price
-		can_buy = can_buy or not button.disabled
-	if purchase == "boot":
-		shop_note.text = "%s equipped." % Rules.TIER_NAMES[tier]
-	elif purchase == "shield":
-		shop_note.text = "%s equipped: %d hits blocked." % [Rules.SHIELD_NAMES[shield], Rules.SHIELD_COUNTS[shield]]
-	elif purchase != "":
-		shop_note.text = "%s upgraded%s" % [SHOP_NAMES[purchase], "." if can_buy else ". Save the rest for later."]
-	elif can_buy:
-		shop_note.text = "Unspent cash carries over."
-	else:
-		shop_note.text = "Save up for the next shop."
+	match purchase:
+		"chevy": shop_note.text = "Chevy armed. Activate it during survival."
+		"boot": shop_note.text = "%s equipped." % Rules.TIER_NAMES[tier]
+		"shield": shop_note.text = "%d shield boots equipped." % Rules.SHIELD_COUNTS[shield]
+		"": shop_note.text = "Unspent cash carries over."
+		_: shop_note.text = "%s upgraded." % SHOP_NAMES[purchase]
 
 func _close_shop() -> void:
 	shop_choices.clear()
+	shop_card_parts.clear()
 	_enter_town()
 
 func _upgrade(id: String) -> void:
@@ -553,6 +593,8 @@ func _input(event: InputEvent) -> void:
 			elif mode == "shop": _close_shop()
 		elif event.keycode == KEY_E and mode == "town":
 			_town_interact()
+		elif event.keycode == KEY_C and mode == "playing":
+			_activate_chevy()
 	if mode not in ["playing","town"]:
 		return
 	if event is InputEventScreenTouch:
@@ -609,6 +651,8 @@ func _draw_stick() -> void:
 		controls_art.draw_circle(tip,28,Color(0.8,0.94,0.35,0.5))
 		if not town_button.visible:
 			var help_text := "DRAG TO MOVE · AUTO THROW"
+			if mode == "playing" and chevy_button.visible:
+				help_text = "DRAG TO STEER" if game.chevy_seconds > 0 else "DRAG TO MOVE"
 			if mode == "town":
 				help_text = "REST AREA · FASTER HEALING" if game.player_pos.distance_to(TOWN_REST) <= 89.0 else "MOVE TO SHOP OR WAVE GATE"
 			var hint_y := 1160.0 if mode == "town" else 1234.0

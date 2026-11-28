@@ -81,11 +81,11 @@ func test() -> void:
 	main.game.coins = 114
 	main.game.player_pos = main.TOWN_SHOP
 	main._town_interact()
-	assert(main.mode == "shop" and main.shop_shield.text.contains("3 BOOTS"))
+	assert(main.mode == "shop" and main.shop_card_parts.shield[1].text.contains("3 hits"))
 	main.shop_shield.pressed.emit()
-	assert(main.shop_shield.text.contains("4 BOOTS") and main.game.shield_left == 3)
+	assert(main.shop_card_parts.shield[1].text.contains("4 hits") and main.game.shield_left == 3)
 	main.shop_shield.pressed.emit()
-	assert(main.shop_shield.text.contains("8 BOOTS") and main.game.shield_left == 4)
+	assert(main.shop_card_parts.shield[1].text.contains("8 hits") and main.game.shield_left == 4)
 	main.shop_shield.pressed.emit()
 	assert(main.shop_shield.disabled and main.map_info.text.contains("SHIELD 8/8"))
 	main.shop_next.pressed.emit()

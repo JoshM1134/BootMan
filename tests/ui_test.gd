@@ -36,12 +36,12 @@ func test() -> void:
 	assert(main.town_button.visible and main.town_target == "shop")
 	main.town_button.pressed.emit()
 	assert(main.mode == "shop")
-	assert(main.shop_tier.disabled and main.shop_tier.text.contains("SPIKED TOE"))
+	assert(main.shop_tier.disabled and main.shop_card_parts.boot[0].text.contains("SPIKED TOE"))
 	main.game.coins = 55
 	main._refresh_shop(main.game.get_state())
 	main.shop_tier.pressed.emit()
 	assert(main.mode == "shop" and main.game.boot_tier == 1 and main.game.coins == 31)
-	assert(main.shop_tier.disabled and main.shop_tier.text.contains("FIRE BOOT"))
+	assert(main.shop_tier.disabled and main.shop_card_parts.boot[0].text.contains("FIRE BOOT"))
 	var toe: Button = main.shop_choices.damage
 	toe.pressed.emit()
 	toe.pressed.emit()
